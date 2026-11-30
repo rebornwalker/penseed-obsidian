@@ -1863,10 +1863,16 @@ export default class PenseedPlugin extends Plugin {
     }
 
     const chapters: BatchSyncChapterInput[] = [];
+    const skippedEmpty: string[] = [];
     this.syncUploadMap.clear();
     for (let i = 0; i < keptFiles.length; i++) {
       const content = await this.app.vault.read(keptFiles[i]);
       const notePath = keptFiles[i].path;
+      // 尚未动笔的空章节（占位文件）跳过，否则后端 content 校验 422 会拖垮整本分析。
+      if (content.trim() === "") {
+        skippedEmpty.push(keptFiles[i].basename);
+        continue;
+      }
       const chapterNumber = assigned[i].number;
       const volumeInfo = inferFileVolume(projectFolder, notePath, volumeNumberMap);
       const chapter: BatchSyncChapterInput = {
@@ -1888,6 +1894,16 @@ export default class PenseedPlugin extends Plugin {
       if (typeof chapterNumber === "number") {
         this.syncUploadMap.set(chapterNumber, { notePath, content });
       }
+    }
+    if (skippedEmpty.length > 0) {
+      const preview = skippedEmpty.slice(0, 3).join(", ");
+      const extra =
+        skippedEmpty.length > 3 ? ` (+${skippedEmpty.length - 3} more)` : "";
+      notify(
+        `Skipped ${skippedEmpty.length} empty chapter${
+          skippedEmpty.length === 1 ? "" : "s"
+        }: ${preview}${extra}`
+      );
     }
     const chunks: BatchSyncChapterInput[][] = [];
     for (let i = 0; i < chapters.length; i += 100) {
