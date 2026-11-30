@@ -771,6 +771,15 @@ body.penseed-resizing {
   margin-bottom: 0.2em;
 }
 
+.penseed-result .penseed-volume-header {
+  font-size: 0.85em;
+  font-weight: 600;
+  color: var(--text-muted);
+  padding: 0.35em 0 0.15em;
+  margin-top: 0.25em;
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+
 .penseed-result .penseed-manuscript-group .penseed-item-list {
   max-height: none;
   overflow: visible;

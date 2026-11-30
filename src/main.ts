@@ -1966,7 +1966,10 @@ export default class PenseedPlugin extends Plugin {
       return;
     }
 
-    const confirmed = await this.confirmClassification(classified);
+    const confirmed = await this.confirmClassification(
+      classified,
+      this.resolveFolderForProject(projectId) ?? ""
+    );
     if (!confirmed) return;
     const { includedPaths, persistExcludes } = confirmed;
     if (persistExcludes.length > 0) {
@@ -2080,10 +2083,11 @@ export default class PenseedPlugin extends Plugin {
   }
 
   private confirmClassification(
-    classified: ClassifiedFile[]
+    classified: ClassifiedFile[],
+    projectFolder: string
   ): Promise<{ includedPaths: Set<string>; persistExcludes: string[] } | null> {
     return new Promise((resolve) => {
-      new ClassificationModal(this.app, classified, resolve).open();
+      new ClassificationModal(this.app, classified, projectFolder, resolve).open();
     });
   }
 

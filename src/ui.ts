@@ -3,6 +3,7 @@ import { ApiError, BatchSyncPreview, PendingFanout } from "./api";
 import { notify } from "./notify";
 import type { StaleDisplayItem } from "./stale";
 import type { ClassifiedFile, ManuscriptVerdict } from "./api";
+import { inferVolumeFolder, buildVolumeNumberMap } from "./volumeMapping";
 
 export interface ReplayItem {
   chapterNumber: number;
@@ -770,6 +771,7 @@ const VERDICT_ORDER: ManuscriptVerdict[] = [
  */
 export class ClassificationModal extends Modal {
   private classified: ClassifiedFile[];
+  private projectFolder: string;
   private resolve: (result: ClassificationResult | null) => void;
   private settled = false;
   private verdicts = new Map<string, ManuscriptVerdict>();
@@ -780,10 +782,12 @@ export class ClassificationModal extends Modal {
   constructor(
     app: App,
     classified: ClassifiedFile[],
+    projectFolder: string,
     resolve: (result: ClassificationResult | null) => void
   ) {
     super(app);
     this.classified = classified;
+    this.projectFolder = projectFolder;
     this.resolve = resolve;
     for (const f of classified) {
       this.verdicts.set(f.path, f.verdict);
@@ -851,11 +855,22 @@ export class ClassificationModal extends Modal {
     });
     hint.addClass("penseed-unchanged-notice");
 
-    // 按章节号升序展示（无编号参考 note 排最后，按 basename 字典序），
-    // 避免 getMarkdownFiles() 的 vault 枚举顺序导致章节乱序。
-    // 主键按章节号升序（纯数字减法，语言无关）；无编号参考 note 之间按
+    // 多卷场景：先按卷（一级子文件夹，按出现顺序 1..N）再按卷内章节号升序，
+    // 避免 volume1/volume2 的同名章节（Chapter 1/Chapter 2）交错。无卷
+    // （项目根目录）文件排最后；同卷内无编号 note 排最后、按 basename
     // code-unit 字典序比较（< / >），避免 localeCompare 依赖运行环境 locale。
-    const byNumber = (a: ClassifiedFile, b: ClassifiedFile) =>
+    const volumeNumberMap = buildVolumeNumberMap(
+      this.projectFolder,
+      this.classified.map((f) => f.path)
+    );
+    const volumeNumberOf = (f: ClassifiedFile): number => {
+      const folder = inferVolumeFolder(this.projectFolder, f.path);
+      return folder === null
+        ? Number.MAX_SAFE_INTEGER
+        : volumeNumberMap.get(folder) ?? Number.MAX_SAFE_INTEGER;
+    };
+    const byVolumeThenNumber = (a: ClassifiedFile, b: ClassifiedFile) =>
+      volumeNumberOf(a) - volumeNumberOf(b) ||
       (a.number ?? Number.MAX_SAFE_INTEGER) -
         (b.number ?? Number.MAX_SAFE_INTEGER) ||
       (a.basename < b.basename ? -1 : a.basename > b.basename ? 1 : 0);
@@ -868,7 +883,7 @@ export class ClassificationModal extends Modal {
     for (const f of this.classified) {
       groups[this.verdicts.get(f.path) ?? f.verdict].push(f);
     }
-    for (const v of VERDICT_ORDER) groups[v].sort(byNumber);
+    for (const v of VERDICT_ORDER) groups[v].sort(byVolumeThenNumber);
 
     // 有 reference 时解释：设定文档与章节时间线隔离，防剧透污染。
     if (groups.reference.length > 0) {
@@ -897,7 +912,7 @@ export class ClassificationModal extends Modal {
     const groupsContainer = contentEl.createDiv({ cls: "penseed-manuscript-groups" });
 
     if (groups.chapter.length > 0) {
-      this.renderGroup(groupsContainer, "Chapters (auto)", "chapter", groups.chapter, false, false);
+      this.renderChapterGroup(groupsContainer, groups.chapter);
     }
     if (groups.reference.length > 0) {
       this.renderGroup(groupsContainer, "Reference documents", "reference", groups.reference, false, false);
@@ -933,6 +948,64 @@ export class ClassificationModal extends Modal {
     this.render();
   }
 
+  private renderRow(
+    list: HTMLElement,
+    f: ClassifiedFile,
+    verdict: ManuscriptVerdict,
+    muted: boolean,
+    showReason: boolean
+  ): void {
+    const li = list.createEl("li");
+    li.addClass("penseed-item-row");
+    if (muted) li.addClass("penseed-excluded-row");
+    li.setAttr("draggable", "true");
+    li.setAttr("data-path", f.path);
+
+    const label = li.createEl("label");
+    const box = label.createEl("input", { type: "checkbox" });
+    box.checked = this.checks.get(f.path) ?? f.defaultInclude;
+    box.addEventListener("change", () => this.checks.set(f.path, box.checked));
+
+    const text = label.createSpan();
+    text.setText(f.basename);
+    if (showReason) {
+      const reason = label.createSpan({ cls: "penseed-batch-tag" });
+      reason.setText(` (${classificationReason(f)})`);
+    }
+
+    // 改判下拉（移动端兜底 + 无障碍）：切换 verdict。
+    const select = li.createEl("select", { cls: "penseed-verdict-select" });
+    for (const v of VERDICT_ORDER) {
+      const opt = select.createEl("option", { value: v });
+      opt.setText(VERDICT_LABEL[v]);
+      if (v === verdict) opt.selected = true;
+    }
+    select.addEventListener("change", () => {
+      this.setVerdict(f.path, select.value as ManuscriptVerdict);
+    });
+
+    // 拖拽改判（桌面）：把行拖进另一个分组即改判。
+    li.addEventListener("dragstart", (e) => {
+      e.dataTransfer?.setData("text/plain", f.path);
+      if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
+    });
+  }
+
+  private attachDrop(group: HTMLElement, verdict: ManuscriptVerdict): void {
+    group.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+      group.addClass("penseed-drop-target");
+    });
+    group.addEventListener("dragleave", () => group.removeClass("penseed-drop-target"));
+    group.addEventListener("drop", (e) => {
+      e.preventDefault();
+      group.removeClass("penseed-drop-target");
+      const path = e.dataTransfer?.getData("text/plain");
+      if (path) this.setVerdict(path, verdict);
+    });
+  }
+
   private renderGroup(
     container: HTMLElement,
     title: string,
@@ -951,54 +1024,43 @@ export class ClassificationModal extends Modal {
     list.addClass("penseed-item-list");
 
     for (const f of files) {
-      const li = list.createEl("li");
-      li.addClass("penseed-item-row");
-      if (muted) li.addClass("penseed-excluded-row");
-      li.setAttr("draggable", "true");
-      li.setAttr("data-path", f.path);
-
-      const label = li.createEl("label");
-      const box = label.createEl("input", { type: "checkbox" });
-      box.checked = this.checks.get(f.path) ?? f.defaultInclude;
-      box.addEventListener("change", () => this.checks.set(f.path, box.checked));
-
-      const text = label.createSpan();
-      text.setText(f.basename);
-      if (showReason) {
-        const reason = label.createSpan({ cls: "penseed-batch-tag" });
-        reason.setText(` (${classificationReason(f)})`);
-      }
-
-      // 改判下拉（移动端兜底 + 无障碍）：切换 verdict。
-      const select = li.createEl("select", { cls: "penseed-verdict-select" });
-      for (const v of VERDICT_ORDER) {
-        const opt = select.createEl("option", { value: v });
-        opt.setText(VERDICT_LABEL[v]);
-        if (v === verdict) opt.selected = true;
-      }
-      select.addEventListener("change", () => {
-        this.setVerdict(f.path, select.value as ManuscriptVerdict);
-      });
-
-      // 拖拽改判（桌面）：把行拖进另一个分组即改判。
-      li.addEventListener("dragstart", (e) => {
-        e.dataTransfer?.setData("text/plain", f.path);
-        if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
-      });
+      this.renderRow(list, f, verdict, muted, showReason);
     }
 
-    group.addEventListener("dragover", (e) => {
-      e.preventDefault();
-      if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
-      group.addClass("penseed-drop-target");
-    });
-    group.addEventListener("dragleave", () => group.removeClass("penseed-drop-target"));
-    group.addEventListener("drop", (e) => {
-      e.preventDefault();
-      group.removeClass("penseed-drop-target");
-      const path = e.dataTransfer?.getData("text/plain");
-      if (path) this.setVerdict(path, verdict);
-    });
+    this.attachDrop(group, verdict);
+  }
+
+  private renderChapterGroup(container: HTMLElement, files: ClassifiedFile[]): void {
+    const group = container.createDiv({ cls: "penseed-manuscript-group" });
+    group.setAttr("data-verdict", "chapter");
+
+    const header = group.createDiv({ cls: "penseed-group-header" });
+    header.createSpan({ text: "Chapters (auto)", cls: "penseed-batch-tag" });
+
+    const list = group.createEl("ul");
+    list.addClass("penseed-item-list");
+
+    // 多卷时按卷分组：卷切换处插入子标题（文件夹名），卷内保持 sorted 顺序。
+    const volumeFolders = new Set<string>();
+    for (const f of files) {
+      const folder = inferVolumeFolder(this.projectFolder, f.path);
+      if (folder !== null) volumeFolders.add(folder);
+    }
+    const grouped = volumeFolders.size > 1;
+
+    let lastVolume: string | null | undefined = undefined;
+    for (const f of files) {
+      const folder = inferVolumeFolder(this.projectFolder, f.path);
+      if (grouped && folder !== lastVolume) {
+        const sub = list.createEl("li");
+        sub.addClass("penseed-volume-header");
+        sub.setText(folder ?? "Project root");
+        lastVolume = folder;
+      }
+      this.renderRow(list, f, "chapter", false, false);
+    }
+
+    this.attachDrop(group, "chapter");
   }
 
   private settle(): void {
