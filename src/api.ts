@@ -36,6 +36,32 @@ export interface PenseedVolume {
   [key: string]: unknown;
 }
 
+// Phase 0.37 manuscript classification. The backend
+// (/api/v1/manuscript/classify) is the authoritative classifier — the plugin
+// only ships a thin shell. `ClassifiedFile` mirrors the backend's response
+// (with `default_include` renamed to camelCase for plugin code).
+export type ManuscriptVerdict =
+  | "chapter"
+  | "reference"
+  | "needs-confirm"
+  | "excluded";
+
+export interface ClassifiedFile {
+  path: string;
+  basename: string;
+  number: number | null;
+  pattern: string;
+  verdict: ManuscriptVerdict;
+  defaultInclude: boolean;
+}
+
+export interface ClassifyManuscriptPayload {
+  project_folder: string;
+  exclude_paths: string[];
+  files: Array<{ path: string; basename: string }>;
+  threshold?: number;
+}
+
 export interface ReanalyzeResult {
   chapter_id: number;
   entity_count: number;
@@ -896,4 +922,33 @@ export async function resumeCascade(
     `/api/foreshadowing/batch-analyze/${taskId}/resume-cascade`,
     "POST"
   );
+}
+
+// Phase 0.37 (backend-authoritative): classify a whole folder's notes into
+// chapter / reference / needs-confirm / excluded. Numbering (incl. Roman
+// numerals) and the cascade verdict live in the backend Python service; the
+// plugin no longer computes them locally.
+export async function classifyManuscript(
+  apiUrl: string,
+  token: string,
+  payload: ClassifyManuscriptPayload
+): Promise<ClassifiedFile[]> {
+  const res = await request<{
+    files: Array<{
+      path: string;
+      basename: string;
+      number: number | null;
+      pattern: string;
+      verdict: ManuscriptVerdict;
+      default_include: boolean;
+    }>;
+  }>(apiUrl, token, "/api/v1/manuscript/classify", "POST", payload);
+  return res.files.map((f) => ({
+    path: f.path,
+    basename: f.basename,
+    number: f.number,
+    pattern: f.pattern,
+    verdict: f.verdict,
+    defaultInclude: f.default_include,
+  }));
 }

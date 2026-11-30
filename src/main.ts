@@ -30,8 +30,10 @@ import {
   getBatchAnalysisStatus,
   resumeCascade,
   createReferenceDoc,
+  classifyManuscript,
   BatchSyncChapterInput,
   BatchSyncPreview,
+  ClassifiedFile,
   PendingFanout,
   PenseedProject,
   PenseedChapter,
@@ -71,11 +73,6 @@ import {
   inferFileVolume,
   buildVolumeNumberMap,
 } from "./volumeMapping";
-import {
-  classifyManuscriptFiles,
-  detectLowDensityFolders,
-  ClassifiedFile,
-} from "./chapterClassifier";
 import { staleChapterIds, staleBadgeText, mapStaleToDisplay } from "./stale";
 
 function smartWordCount(text: string): number {
@@ -1789,10 +1786,11 @@ export default class PenseedPlugin extends Plugin {
     return null;
   }
 
-  private collectManuscriptFiles(projectId: number): {
-    files: TFile[];
-    classified: ClassifiedFile[];
-  } {
+  private async collectManuscriptFiles(
+    projectId: number,
+    apiUrl: string,
+    token: string
+  ): Promise<{ files: TFile[]; classified: ClassifiedFile[] }> {
     const folderPath = this.resolveFolderForProject(projectId);
     if (folderPath === null) {
       throw new Error("No folder mapped for this project");
@@ -1802,26 +1800,15 @@ export default class PenseedPlugin extends Plugin {
     const files = this.app.vault
       .getMarkdownFiles()
       .filter((f) => f.path.startsWith(prefix));
-    const inputs = files.map((f) => ({
-      path: f.path,
-      basename: f.basename,
-      number: extractChapterNumber(f.basename),
-    }));
     const excludePaths =
       this.settings.chapterRules[projectId]?.excludePaths ?? [];
-    // 信号 2（文件夹密度）：低密度一级子文件夹 = 参考材料（reference），
-    // 从「excluded」升级为独立 reference 同步（→ /api/reference-docs）；
-    // 用户已持久化排除的路径仍按 excluded 处理（显式排除优先）。
-    const referencePaths = detectLowDensityFolders(
-      files.map((f) => f.path),
-      folderPath
-    ).filter((d) => !excludePaths.includes(d));
-    const classified = classifyManuscriptFiles(
-      inputs,
-      excludePaths,
-      referencePaths,
-      folderPath
-    );
+    // 分类交由后端权威实现（/api/v1/manuscript/classify）——编号（含罗马数字）
+    // 与级联裁决（低密度文件夹 / 前后置锚定）都在 Python 端收敛，插件只做薄壳。
+    const classified = await classifyManuscript(apiUrl, token, {
+      project_folder: folderPath,
+      exclude_paths: excludePaths,
+      files: files.map((f) => ({ path: f.path, basename: f.basename })),
+    });
     return { files, classified };
   }
 
@@ -1964,7 +1951,7 @@ export default class PenseedPlugin extends Plugin {
     // 0) 分类（廉价，不读内容）→ 预览确认 D
     let collected: { files: TFile[]; classified: ClassifiedFile[] };
     try {
-      collected = this.collectManuscriptFiles(projectId);
+      collected = await this.collectManuscriptFiles(projectId, apiUrl, token);
     } catch (e) {
       notify(
         e instanceof Error

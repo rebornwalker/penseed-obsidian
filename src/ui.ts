@@ -2,7 +2,7 @@ import { App, Modal } from "obsidian";
 import { ApiError, BatchSyncPreview, PendingFanout } from "./api";
 import { notify } from "./notify";
 import type { StaleDisplayItem } from "./stale";
-import type { ClassifiedFile } from "./chapterClassifier";
+import type { ClassifiedFile, ManuscriptVerdict } from "./api";
 
 export interface ReplayItem {
   chapterNumber: number;
@@ -746,6 +746,20 @@ function classificationReason(f: ClassifiedFile): string {
   return "no number — likely a note";
 }
 
+const VERDICT_LABEL: Record<ManuscriptVerdict, string> = {
+  chapter: "Chapter",
+  reference: "Reference",
+  "needs-confirm": "Review",
+  excluded: "Excluded",
+};
+
+const VERDICT_ORDER: ManuscriptVerdict[] = [
+  "chapter",
+  "reference",
+  "needs-confirm",
+  "excluded",
+];
+
 /**
  * Phase 0.37 confirmation gate D: language-independent classification preview.
  * Chapters (auto) are pre-selected and editable; "needs-confirm" notes are
@@ -758,8 +772,9 @@ export class ClassificationModal extends Modal {
   private classified: ClassifiedFile[];
   private resolve: (result: ClassificationResult | null) => void;
   private settled = false;
-  private checks = new Map<string, HTMLInputElement>();
-  private rememberBox: HTMLInputElement | null = null;
+  private verdicts = new Map<string, ManuscriptVerdict>();
+  private checks = new Map<string, boolean>();
+  private rememberChecked = false;
   private resizeCleanup: (() => void) | null = null;
 
   constructor(
@@ -770,6 +785,10 @@ export class ClassificationModal extends Modal {
     super(app);
     this.classified = classified;
     this.resolve = resolve;
+    for (const f of classified) {
+      this.verdicts.set(f.path, f.verdict);
+      this.checks.set(f.path, f.defaultInclude);
+    }
   }
 
   onOpen(): void {
@@ -777,6 +796,14 @@ export class ClassificationModal extends Modal {
     contentEl.empty();
     this.modalEl.addClass("penseed-result-modal");
     this.modalEl.addClass("penseed-manuscript-modal");
+    contentEl.addClass("penseed-result");
+    this.resizeCleanup = installModalResize(this);
+    this.render();
+  }
+
+  private render(): void {
+    const { contentEl } = this;
+    contentEl.empty();
     contentEl.addClass("penseed-result");
 
     contentEl.createEl("h2", { text: "Analyze your whole manuscript" });
@@ -818,9 +845,9 @@ export class ClassificationModal extends Modal {
       text: "Penseed compares each chapter against your last analysis and skips unchanged chapters automatically — you only spend AI credits on chapters that are new or have actually changed. The next screen shows the exact count and estimated credits before anything runs.",
     });
 
-    // 哪些章会被分析 / 不会被分析。
+    // 哪些章会被分析 / 不会被分析 + 拖拽改判说明。
     const hint = detailBody.createDiv({
-      text: `Chapters (auto) are pre-selected and will be analyzed — uncheck any to skip. Under "Review these notes", tick notes that are real chapters. "Excluded" notes are left out by default, but you can tick them to include them anyway.`,
+      text: `Chapters (auto) are pre-selected and will be analyzed — uncheck any to skip. Under "Review these notes", tick notes that are real chapters. "Excluded" notes are left out by default, but you can tick them to include them anyway. Drag a note into another group (or use its dropdown) to reclassify it.`,
     });
     hint.addClass("penseed-unchanged-notice");
 
@@ -832,21 +859,19 @@ export class ClassificationModal extends Modal {
       (a.number ?? Number.MAX_SAFE_INTEGER) -
         (b.number ?? Number.MAX_SAFE_INTEGER) ||
       (a.basename < b.basename ? -1 : a.basename > b.basename ? 1 : 0);
-    const chapters = this.classified
-      .filter((f) => f.verdict === "chapter")
-      .sort(byNumber);
-    const reference = this.classified
-      .filter((f) => f.verdict === "reference")
-      .sort(byNumber);
-    const review = this.classified
-      .filter((f) => f.verdict === "needs-confirm")
-      .sort(byNumber);
-    const excluded = this.classified
-      .filter((f) => f.verdict === "excluded")
-      .sort(byNumber);
+    const groups: Record<ManuscriptVerdict, ClassifiedFile[]> = {
+      chapter: [],
+      reference: [],
+      "needs-confirm": [],
+      excluded: [],
+    };
+    for (const f of this.classified) {
+      groups[this.verdicts.get(f.path) ?? f.verdict].push(f);
+    }
+    for (const v of VERDICT_ORDER) groups[v].sort(byNumber);
 
     // 有 reference 时解释：设定文档与章节时间线隔离，防剧透污染。
-    if (reference.length > 0) {
+    if (groups.reference.length > 0) {
       const whyReference = contentEl.createDiv({ cls: "penseed-manuscript-excluded" });
       whyReference.createDiv({
         text: "Reference documents",
@@ -858,7 +883,7 @@ export class ClassificationModal extends Modal {
     }
 
     // 有 excluded 时才解释为何排除：防止剧透 + 非正文 + 历史排除。
-    if (excluded.length > 0) {
+    if (groups.excluded.length > 0) {
       const whyExcluded = contentEl.createDiv({ cls: "penseed-manuscript-excluded" });
       whyExcluded.createDiv({
         text: "Why notes are excluded",
@@ -869,26 +894,28 @@ export class ClassificationModal extends Modal {
       });
     }
 
-    const list = contentEl.createEl("ul");
-    list.addClass("penseed-item-list");
-    list.addClass("penseed-grow");
+    const groupsContainer = contentEl.createDiv({ cls: "penseed-manuscript-groups" });
 
-    if (chapters.length > 0) {
-      this.renderGroup(list, "Chapters (auto)", chapters, true);
+    if (groups.chapter.length > 0) {
+      this.renderGroup(groupsContainer, "Chapters (auto)", "chapter", groups.chapter, false, false);
     }
-    if (reference.length > 0) {
-      this.renderGroup(list, "Reference documents", reference, true);
+    if (groups.reference.length > 0) {
+      this.renderGroup(groupsContainer, "Reference documents", "reference", groups.reference, false, false);
     }
-    if (review.length > 0) {
-      this.renderGroup(list, "Review these notes", review, true, false, true);
+    if (groups["needs-confirm"].length > 0) {
+      this.renderGroup(groupsContainer, "Review these notes", "needs-confirm", groups["needs-confirm"], false, true);
     }
-    if (excluded.length > 0) {
-      this.renderGroup(list, "Excluded", excluded, true, true);
+    if (groups.excluded.length > 0) {
+      this.renderGroup(groupsContainer, "Excluded", "excluded", groups.excluded, true, false);
     }
 
     const rememberRow = contentEl.createDiv({ cls: "penseed-manuscript-remember" });
     const rememberLabel = rememberRow.createEl("label");
-    this.rememberBox = rememberLabel.createEl("input", { type: "checkbox" });
+    const rememberBox = rememberLabel.createEl("input", { type: "checkbox" });
+    rememberBox.checked = this.rememberChecked;
+    rememberBox.addEventListener("change", () => {
+      this.rememberChecked = rememberBox.checked;
+    });
     rememberLabel.appendText(" Remember excluded notes for future analyses");
 
     const actions = contentEl.createDiv({ cls: "penseed-manuscript-actions" });
@@ -896,32 +923,44 @@ export class ClassificationModal extends Modal {
     syncBtn.addEventListener("click", () => this.settle());
     const cancelBtn = actions.createEl("button", { text: "Cancel" });
     cancelBtn.addEventListener("click", () => this.settleCancel());
+  }
 
-    this.resizeCleanup = installModalResize(this);
+  private setVerdict(path: string, verdict: ManuscriptVerdict): void {
+    if ((this.verdicts.get(path) ?? null) === verdict) return;
+    this.verdicts.set(path, verdict);
+    // 新 verdict 的自然默认勾选：chapter/reference 纳入，needs-confirm/excluded 排除。
+    this.checks.set(path, verdict === "chapter" || verdict === "reference");
+    this.render();
   }
 
   private renderGroup(
-    list: HTMLElement,
+    container: HTMLElement,
     title: string,
+    verdict: ManuscriptVerdict,
     files: ClassifiedFile[],
-    editable: boolean,
-    muted = false,
-    showReason = false
+    muted: boolean,
+    showReason: boolean
   ): void {
-    const header = list.createEl("li");
-    header.addClass("penseed-item-row");
+    const group = container.createDiv({ cls: "penseed-manuscript-group" });
+    group.setAttr("data-verdict", verdict);
+
+    const header = group.createDiv({ cls: "penseed-group-header" });
     header.createSpan({ text: title, cls: "penseed-batch-tag" });
+
+    const list = group.createEl("ul");
+    list.addClass("penseed-item-list");
 
     for (const f of files) {
       const li = list.createEl("li");
       li.addClass("penseed-item-row");
       if (muted) li.addClass("penseed-excluded-row");
+      li.setAttr("draggable", "true");
+      li.setAttr("data-path", f.path);
 
       const label = li.createEl("label");
       const box = label.createEl("input", { type: "checkbox" });
-      this.checks.set(f.path, box);
-      box.checked = f.defaultInclude;
-      box.disabled = !editable;
+      box.checked = this.checks.get(f.path) ?? f.defaultInclude;
+      box.addEventListener("change", () => this.checks.set(f.path, box.checked));
 
       const text = label.createSpan();
       text.setText(f.basename);
@@ -929,7 +968,37 @@ export class ClassificationModal extends Modal {
         const reason = label.createSpan({ cls: "penseed-batch-tag" });
         reason.setText(` (${classificationReason(f)})`);
       }
+
+      // 改判下拉（移动端兜底 + 无障碍）：切换 verdict。
+      const select = li.createEl("select", { cls: "penseed-verdict-select" });
+      for (const v of VERDICT_ORDER) {
+        const opt = select.createEl("option", { value: v });
+        opt.setText(VERDICT_LABEL[v]);
+        if (v === verdict) opt.selected = true;
+      }
+      select.addEventListener("change", () => {
+        this.setVerdict(f.path, select.value as ManuscriptVerdict);
+      });
+
+      // 拖拽改判（桌面）：把行拖进另一个分组即改判。
+      li.addEventListener("dragstart", (e) => {
+        e.dataTransfer?.setData("text/plain", f.path);
+        if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
+      });
     }
+
+    group.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+      group.addClass("penseed-drop-target");
+    });
+    group.addEventListener("dragleave", () => group.removeClass("penseed-drop-target"));
+    group.addEventListener("drop", (e) => {
+      e.preventDefault();
+      group.removeClass("penseed-drop-target");
+      const path = e.dataTransfer?.getData("text/plain");
+      if (path) this.setVerdict(path, verdict);
+    });
   }
 
   private settle(): void {
@@ -940,14 +1009,15 @@ export class ClassificationModal extends Modal {
     // 用户临时取消勾选的章节只跳过本次同步，不永久排除。
     const excludedNotes: string[] = [];
     for (const f of this.classified) {
-      const box = this.checks.get(f.path);
-      if (box?.checked) {
+      const included = this.checks.get(f.path) ?? f.defaultInclude;
+      const verdict = this.verdicts.get(f.path) ?? f.verdict;
+      if (included) {
         includedPaths.add(f.path);
-      } else if (f.verdict !== "chapter") {
+      } else if (verdict !== "chapter") {
         excludedNotes.push(f.path);
       }
     }
-    const persistExcludes = this.rememberBox?.checked ? excludedNotes : [];
+    const persistExcludes = this.rememberChecked ? excludedNotes : [];
     this.resolve({ includedPaths, persistExcludes });
     this.close();
   }

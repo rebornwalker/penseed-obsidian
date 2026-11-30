@@ -744,6 +744,49 @@ body.penseed-resizing {
   gap: 0.5em;
 }
 
+/* ---- Manuscript classification groups + drag-drop reclassify ---- */
+
+.penseed-result .penseed-manuscript-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6em;
+  max-height: 30em;
+  overflow-y: auto;
+  padding-right: 0.3em;
+  margin-bottom: 0.75em;
+}
+
+.penseed-result .penseed-manuscript-group {
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+  padding: 0.35em 0.6em;
+}
+
+.penseed-result .penseed-manuscript-group.penseed-drop-target {
+  border-color: var(--interactive-accent);
+  background: var(--background-modifier-hover);
+}
+
+.penseed-result .penseed-group-header {
+  margin-bottom: 0.2em;
+}
+
+.penseed-result .penseed-manuscript-group .penseed-item-list {
+  max-height: none;
+  overflow: visible;
+  margin: 0;
+}
+
+.penseed-result .penseed-item-row[draggable="true"] {
+  cursor: grab;
+}
+
+.penseed-result .penseed-verdict-select {
+  flex-shrink: 0;
+  font-size: 0.8em;
+  padding: 0.1em 0.2em;
+}
+
 /* ---- Volume order confirm modal ---- */
 .penseed-result .penseed-volume-order-btn {
   flex-shrink: 0;
