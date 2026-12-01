@@ -263,6 +263,23 @@ export async function listVolumes(
 }
 
 /**
+ * Phase 7.5: reorder volumes for a project. `volumeIds` is the new order of
+ * backend volume ids; the backend renumbers volume_number + global
+ * chapter_number atomically, decoupled from bulk-sync import.
+ */
+export async function reorderVolumes(
+  apiUrl: string,
+  token: string,
+  projectId: number,
+  volumeIds: number[]
+): Promise<PenseedVolume[]> {
+  return request<PenseedVolume[]>(apiUrl, token, "/api/volumes/reorder", "POST", {
+    project_id: projectId,
+    volume_ids: volumeIds,
+  });
+}
+
+/**
  * Phase 0.11 in-place reanalysis: recompute a chapter's entities, foreshadowing
  * diff, resolution, vectors, baseline and conflict detection from the new text.
  * Returns the downstream chapters that were marked stale as a result.
@@ -672,6 +689,8 @@ export interface ForeshadowingItem {
   chapter_id?: number | null;
   chapter?: {
     chapter_number?: number | null;
+    title?: string | null;
+    volume_number?: number | null;
     [key: string]: unknown;
   } | null;
   start_position?: number | null;

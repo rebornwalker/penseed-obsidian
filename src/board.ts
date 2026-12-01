@@ -2,6 +2,7 @@ import { ItemView, WorkspaceLeaf, MarkdownView, TFile, setIcon } from "obsidian"
 import type PenseedPlugin from "./main";
 import { notify } from "./notify";
 import { extractChapterNumber } from "./chapter";
+import { buildVolumeNumberMapWithOrder, inferFileVolume } from "./volumeMapping";
 import {
   ApiError,
   listProjects,
@@ -404,20 +405,50 @@ export class ForeshadowingBoardView extends ItemView {
   }
 
   /**
-   * Phase 0.24: double-click a card to open its chapter note and highlight the
-   * exact foreshadowing sentence in the source. Reuses the same
-   * "chapter_number → note filename" mapping the reanalysis flow already relies
-   * on (main.ts `noteByNumber`), so no backend change is needed.
+   * Resolve the local note for a foreshadowing's chapter.
+   *
+   * Single-volume projects keep the legacy "chapter_number == filename number"
+   * path. Multi-volume projects can't: the backend assigns a GLOBAL chapter_number
+   * (monotonic across volumes) while each filename carries only its volume-internal
+   * number. There we match on (volume_number + title), since the title is the note
+   * basename and the volume disambiguates colliding basenames like "chapter1".
    */
-  private resolveNoteByChapterNumber(chapterNumber: number): TFile | null {
+  private resolveNote(item: ForeshadowingItem): TFile | null {
     const projectId = this.projectId;
     if (projectId === null) return null;
     const folderMap = this.plugin.settings.folderProjectMap ?? {};
     const mappedFolders = Object.keys(folderMap).filter(
       (folder) => folderMap[folder] === projectId
     );
+    const projectFolder = mappedFolders[0] ?? "";
 
-    for (const f of this.app.vault.getMarkdownFiles()) {
+    const chapter = item.chapter;
+    const chapterNumber = chapter?.chapter_number;
+    const chapterTitle = chapter?.title;
+    const volumeNumber = chapter?.volume_number;
+
+    const files = this.app.vault.getMarkdownFiles();
+
+    // Multi-volume: resolve by (volume_number + basename). `inferFileVolume`
+    // already scopes files to the project folder (outside → volume null).
+    if (typeof volumeNumber === "number" && chapterTitle) {
+      const volumeMap = buildVolumeNumberMapWithOrder(
+        projectFolder,
+        files.map((f) => f.path),
+        this.plugin.settings.volumeOrder[projectId]
+      );
+      for (const f of files) {
+        if (f.basename !== chapterTitle) continue;
+        const info = inferFileVolume(projectFolder, f.path, volumeMap);
+        if (info.volumeNumber !== volumeNumber) continue;
+        return f;
+      }
+      return null;
+    }
+
+    // Legacy single-volume: filename number == global chapter_number.
+    if (typeof chapterNumber !== "number") return null;
+    for (const f of files) {
       const n = extractChapterNumber(f.basename);
       if (n !== chapterNumber) continue;
       const parent = f.parent?.path ?? "";
@@ -444,13 +475,13 @@ export class ForeshadowingBoardView extends ItemView {
   }
 
   private async openAndHighlight(item: ForeshadowingItem): Promise<void> {
-    const chapterNumber = item.chapter?.chapter_number;
-    if (typeof chapterNumber !== "number") {
+    const chapter = item.chapter;
+    if (!chapter || (typeof chapter.chapter_number !== "number" && !chapter.title)) {
       notify("This foreshadowing has no chapter — open it on the web.");
       return;
     }
 
-    const note = this.resolveNoteByChapterNumber(chapterNumber);
+    const note = this.resolveNote(item);
     if (!note) {
       notify("No local note matched this chapter in this project.");
       return;

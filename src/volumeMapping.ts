@@ -63,3 +63,35 @@ export function inferFileVolume(
     volumeFolder !== null ? volumeNumberMap.get(volumeFolder) ?? null : null;
   return { volumeFolder, volumeNumber };
 }
+
+// Build folder → volumeNumber (1..N) honoring a persisted order. Persisted
+// folders keep their position; folders that appeared since (or were never
+// ordered) are appended in first-appearance order. Without a persisted order
+// this is exactly buildVolumeNumberMap.
+export function buildVolumeNumberMapWithOrder(
+  projectFolder: string,
+  paths: string[],
+  persistedOrder?: string[] | null
+): Map<string, number> {
+  const base = buildVolumeNumberMap(projectFolder, paths);
+  if (!persistedOrder || persistedOrder.length === 0) return base;
+
+  const seen = new Set<string>();
+  const ordered: string[] = [];
+  for (const folder of persistedOrder) {
+    if (base.has(folder) && !seen.has(folder)) {
+      seen.add(folder);
+      ordered.push(folder);
+    }
+  }
+  for (const folder of base.keys()) {
+    if (!seen.has(folder)) {
+      seen.add(folder);
+      ordered.push(folder);
+    }
+  }
+
+  const map = new Map<string, number>();
+  ordered.forEach((folder, i) => map.set(folder, i + 1));
+  return map;
+}

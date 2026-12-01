@@ -8,6 +8,11 @@ export interface PenseedSettings {
   lastProjectId: number | null;
   folderProjectMap: Record<string, number>;
   chapterRules: Record<number, { excludePaths: string[] }>;
+  // Phase 7.0: projectId → ordered volume folder names. Persists the order the
+  // user confirmed in the volume-order modal so the board / single-note analysis
+  // resolve volumes the same way the backend does (instead of re-deriving
+  // first-appearance order every time).
+  volumeOrder: Record<number, string[]>;
   changeReminderMinChars: number;
   changeReminderRatioPct: number;
   webUrl: string;
@@ -18,6 +23,7 @@ export const DEFAULT_SETTINGS: PenseedSettings = {
   lastProjectId: null,
   folderProjectMap: {},
   chapterRules: {},
+  volumeOrder: {},
   changeReminderMinChars: 50,
   changeReminderRatioPct: 1,
   webUrl: "https://penseed.app",

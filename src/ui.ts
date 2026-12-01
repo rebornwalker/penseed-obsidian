@@ -1191,15 +1191,21 @@ export class SyncPreviewModal extends Modal {
  * subfolders) with up/down buttons so the author can set their reading order
  * before sync. Resolves the final folder order, or null on cancel.
  */
+export interface VolumeOrderGroup {
+  folder: string;
+  chapters: string[];
+}
+
 export class VolumeOrderModal extends Modal {
   private resolve: (order: string[] | null) => void;
   private settled = false;
-  private order: string[];
+  private groups: VolumeOrderGroup[];
+  private collapsed = new Set<string>();
   private listEl: HTMLElement | null = null;
 
-  constructor(app: App, folders: string[], resolve: (order: string[] | null) => void) {
+  constructor(app: App, groups: VolumeOrderGroup[], resolve: (order: string[] | null) => void) {
     super(app);
-    this.order = [...folders];
+    this.groups = [...groups];
     this.resolve = resolve;
   }
 
@@ -1211,16 +1217,15 @@ export class VolumeOrderModal extends Modal {
 
     contentEl.createEl("h2", { text: "Confirm volume order" });
     contentEl.createDiv({
-      text: "Set the reading order of your books/volumes. Chapters are numbered across the whole manuscript in this order.",
+      text: "Set the reading order of your books/volumes. Click a book to see its chapters. Chapters are numbered across the whole manuscript in this order.",
     });
 
-    this.listEl = contentEl.createEl("ul");
-    this.listEl.addClass("penseed-item-list");
+    this.listEl = contentEl.createDiv({ cls: "penseed-volume-order-list" });
     this.renderList();
 
     const actions = contentEl.createDiv({ cls: "penseed-manuscript-actions" });
     const confirmBtn = actions.createEl("button", { text: "Confirm order", cls: "mod-cta" });
-    confirmBtn.addEventListener("click", () => this.settle(this.order));
+    confirmBtn.addEventListener("click", () => this.settle(this.groups.map((g) => g.folder)));
     const cancelBtn = actions.createEl("button", { text: "Cancel" });
     cancelBtn.addEventListener("click", () => this.settle(null));
   }
@@ -1229,24 +1234,59 @@ export class VolumeOrderModal extends Modal {
     if (!this.listEl) return;
     const list = this.listEl;
     list.empty();
-    this.order.forEach((folder, i) => {
-      const row = list.createEl("li");
-      row.addClass("penseed-item-row");
-      row.createSpan({ text: folder });
-      const up = row.createEl("button", { text: "↑" });
+    this.groups.forEach((g, i) => {
+      const isCollapsed = this.collapsed.has(g.folder);
+      const item = list.createDiv({ cls: "penseed-volume-order-item" });
+      const header = item.createDiv({ cls: "penseed-volume-order-header" });
+
+      const toggle = header.createSpan({ cls: "penseed-volume-order-toggle" });
+      toggle.textContent = isCollapsed ? "▸" : "▾";
+
+      const label = header.createSpan({ cls: "penseed-volume-order-label" });
+      label.setText(`Book ${i + 1} — ${g.folder}`);
+
+      const count = header.createSpan({ cls: "penseed-volume-order-count" });
+      count.setText(`${g.chapters.length} chapter${g.chapters.length === 1 ? "" : "s"}`);
+
+      const controls = header.createSpan({ cls: "penseed-volume-order-controls" });
+      const up = controls.createEl("button", { text: "↑" });
       up.addClass("penseed-volume-order-btn");
       up.disabled = i === 0;
-      up.addEventListener("click", () => this.move(i, i - 1));
-      const down = row.createEl("button", { text: "↓" });
+      up.addEventListener("click", (e) => {
+        e.stopPropagation();
+        this.move(i, i - 1);
+      });
+      const down = controls.createEl("button", { text: "↓" });
       down.addClass("penseed-volume-order-btn");
-      down.disabled = i === this.order.length - 1;
-      down.addEventListener("click", () => this.move(i, i + 1));
+      down.disabled = i === this.groups.length - 1;
+      down.addEventListener("click", (e) => {
+        e.stopPropagation();
+        this.move(i, i + 1);
+      });
+
+      header.addEventListener("click", (e) => {
+        if ((e.target as HTMLElement).closest("button")) return;
+        this.toggle(g.folder);
+      });
+
+      if (!isCollapsed) {
+        const body = item.createDiv({ cls: "penseed-volume-order-body" });
+        g.chapters.forEach((title) => {
+          body.createDiv({ cls: "penseed-volume-order-chapter", text: title });
+        });
+      }
     });
   }
 
+  private toggle(folder: string): void {
+    if (this.collapsed.has(folder)) this.collapsed.delete(folder);
+    else this.collapsed.add(folder);
+    this.renderList();
+  }
+
   private move(from: number, to: number): void {
-    const [item] = this.order.splice(from, 1);
-    this.order.splice(to, 0, item);
+    const [item] = this.groups.splice(from, 1);
+    this.groups.splice(to, 0, item);
     this.renderList();
   }
 

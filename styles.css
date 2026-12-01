@@ -803,6 +803,67 @@ body.penseed-resizing {
   padding: 0.1em 0.4em;
 }
 
+.penseed-result .penseed-volume-order-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5em;
+  max-height: 24em;
+  overflow-y: auto;
+  margin-bottom: 1em;
+}
+
+.penseed-result .penseed-volume-order-item {
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.penseed-result .penseed-volume-order-header {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  padding: 0.5em 0.75em;
+  cursor: pointer;
+  user-select: none;
+  background: var(--background-secondary);
+}
+
+.penseed-result .penseed-volume-order-toggle {
+  flex-shrink: 0;
+  width: 1em;
+  color: var(--text-muted);
+}
+
+.penseed-result .penseed-volume-order-label {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+}
+
+.penseed-result .penseed-volume-order-count {
+  flex-shrink: 0;
+  font-size: 0.8em;
+  color: var(--text-muted);
+}
+
+.penseed-result .penseed-volume-order-controls {
+  flex-shrink: 0;
+  display: flex;
+  gap: 0.2em;
+}
+
+.penseed-result .penseed-volume-order-body {
+  padding: 0.4em 0.75em 0.6em;
+  border-top: 1px solid var(--background-modifier-border);
+  background: var(--background-primary);
+}
+
+.penseed-result .penseed-volume-order-chapter {
+  padding: 0.15em 0 0.15em 1.2em;
+  font-size: 0.9em;
+  color: var(--text-normal);
+}
+
 /* ---- Sync whole manuscript: intro copy ---- */
 
 .penseed-result .penseed-manuscript-intro {
