@@ -31,19 +31,21 @@ export function inferVolumeFolder(
   return segments.length > 1 ? segments[0] : null;
 }
 
-// Build folder → volumeNumber map (1..N) by first-appearance order across `paths`.
+// Build folder → volumeNumber map (1..N) ordered by folder-name code-unit sort.
+// Stable on purpose: first-appearance order depends on getMarkdownFiles()'s
+// iteration order (unstable), which could put "Volume 2" ahead of "Volume 1".
 export function buildVolumeNumberMap(
   projectFolder: string,
   paths: string[]
 ): Map<string, number> {
-  const map = new Map<string, number>();
-  let next = 1;
+  const folders = new Set<string>();
   for (const p of paths) {
     const folder = inferVolumeFolder(projectFolder, p);
-    if (folder !== null && !map.has(folder)) {
-      map.set(folder, next++);
-    }
+    if (folder !== null) folders.add(folder);
   }
+  const sorted = [...folders].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  const map = new Map<string, number>();
+  sorted.forEach((folder, i) => map.set(folder, i + 1));
   return map;
 }
 

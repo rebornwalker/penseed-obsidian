@@ -934,7 +934,7 @@ export class ClassificationModal extends Modal {
     rememberLabel.appendText(" Remember excluded notes for future analyses");
 
     const actions = contentEl.createDiv({ cls: "penseed-manuscript-actions" });
-    const syncBtn = actions.createEl("button", { text: "Analyze", cls: "mod-cta" });
+    const syncBtn = actions.createEl("button", { text: "Continue", cls: "mod-cta" });
     syncBtn.addEventListener("click", () => this.settle());
     const cancelBtn = actions.createEl("button", { text: "Cancel" });
     cancelBtn.addEventListener("click", () => this.settleCancel());
