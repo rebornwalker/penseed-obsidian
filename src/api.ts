@@ -858,6 +858,9 @@ export interface BatchTaskStatus {
   completed: number;
   failed: number;
   current_chapter: number | null;
+  current_chapter_volume_number?: number | null;
+  current_chapter_volume_internal_number?: number | null;
+  volume_count?: number | null;
   current_wave?: number | null;
   credits_used?: number | null;
   pause_reason?: string | null;

@@ -18,6 +18,10 @@ export interface ReanalysisBatchTaskState {
   completed: number;
   failed: number;
   currentChapterNumber: number | null;
+  // Phase 7.5: 卷内双标签（整本同步路径提供，多卷项目显示 Vol M · Ch K）。
+  currentChapterVolumeNumber: number | null;
+  currentChapterVolumeInternalNumber: number | null;
+  volumeCount: number;
   status: "running" | "paused" | "completed" | "error" | "cancelled";
   error: string | null;
   converged: boolean | null;
@@ -454,9 +458,15 @@ export class BatchProgressModal extends Modal {
 
       const meta = body.createDiv({ cls: "penseed-batch-meta" });
       if (state.currentChapterNumber != null) {
+        const vol =
+          state.volumeCount > 1 &&
+          state.currentChapterVolumeNumber != null &&
+          state.currentChapterVolumeInternalNumber != null
+            ? ` · Vol ${state.currentChapterVolumeNumber} Ch ${state.currentChapterVolumeInternalNumber}`
+            : "";
         meta.createDiv({
           cls: "penseed-batch-tag",
-          text: `Chapter ${state.currentChapterNumber}`,
+          text: `Chapter ${state.currentChapterNumber}${vol}`,
         });
       }
       if (state.failed > 0) {

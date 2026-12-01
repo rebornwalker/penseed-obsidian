@@ -1347,6 +1347,9 @@ export default class PenseedPlugin extends Plugin {
       completed: 0,
       failed: 0,
       currentChapterNumber: null,
+      currentChapterVolumeNumber: null,
+      currentChapterVolumeInternalNumber: null,
+      volumeCount: 0,
       status: "running",
       error: null,
       converged: null,
@@ -1379,6 +1382,9 @@ export default class PenseedPlugin extends Plugin {
       completed: number;
       failed: number;
       current_chapter: number | null;
+      current_chapter_volume_number?: number | null;
+      current_chapter_volume_internal_number?: number | null;
+      volume_count?: number | null;
       current_wave?: number | null;
       credits_used?: number | null;
       pause_reason?: string | null;
@@ -1420,6 +1426,10 @@ export default class PenseedPlugin extends Plugin {
         task.completed = status.completed ?? 0;
         task.failed = status.failed ?? 0;
         task.currentChapterNumber = status.current_chapter ?? null;
+        task.currentChapterVolumeNumber = status.current_chapter_volume_number ?? null;
+        task.currentChapterVolumeInternalNumber =
+          status.current_chapter_volume_internal_number ?? null;
+        task.volumeCount = status.volume_count ?? 0;
         task.currentWave = status.current_wave ?? null;
 
         if (status.status === "completed") {
@@ -1597,7 +1607,13 @@ export default class PenseedPlugin extends Plugin {
       const total = task.total || 0;
       const completed = task.completed || 0;
       const chapterNo = task.currentChapterNumber;
-      const chapterLabel = chapterNo != null ? `Chapter ${chapterNo}` : null;
+      const volSuffix =
+        task.volumeCount > 1 &&
+        task.currentChapterVolumeNumber != null &&
+        task.currentChapterVolumeInternalNumber != null
+          ? ` · Vol ${task.currentChapterVolumeNumber} Ch ${task.currentChapterVolumeInternalNumber}`
+          : "";
+      const chapterLabel = chapterNo != null ? `Chapter ${chapterNo}${volSuffix}` : null;
       const text =
         task.currentWave != null && task.currentWave > 1
           ? chapterLabel
@@ -2156,6 +2172,9 @@ export default class PenseedPlugin extends Plugin {
         completed: 0,
         failed: 0,
         currentChapterNumber: null,
+        currentChapterVolumeNumber: null,
+        currentChapterVolumeInternalNumber: null,
+        volumeCount: 0,
         status: "running",
         error: null,
         converged: null,
