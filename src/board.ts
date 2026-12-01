@@ -431,6 +431,10 @@ export class ForeshadowingBoardView extends ItemView {
 
     // Multi-volume: resolve by (volume_number + basename). `inferFileVolume`
     // already scopes files to the project folder (outside → volume null).
+    // NOTE: do NOT `return null` here when the loop misses — a single-volume
+    // project still has a volume_number (e.g. 1) while its notes sit at the
+    // project root, so the volume map is empty and no file matches; fall
+    // through to the legacy chapter_number path below.
     if (typeof volumeNumber === "number" && chapterTitle) {
       const volumeMap = buildVolumeNumberMapWithOrder(
         projectFolder,
@@ -443,7 +447,6 @@ export class ForeshadowingBoardView extends ItemView {
         if (info.volumeNumber !== volumeNumber) continue;
         return f;
       }
-      return null;
     }
 
     // Legacy single-volume: filename number == global chapter_number.
