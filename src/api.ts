@@ -257,7 +257,7 @@ export async function listVolumes(
   return request<PenseedVolume[]>(
     apiUrl,
     token,
-    `/api/volumes?${params.toString()}`,
+    `/api/volumes/?${params.toString()}`,
     "GET"
   );
 }
