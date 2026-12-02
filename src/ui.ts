@@ -857,6 +857,7 @@ export class ClassificationModal extends Modal {
   private checks = new Map<string, boolean>();
   private rememberChecked = false;
   private resizeCleanup: (() => void) | null = null;
+  private maximizeCleanup: (() => void) | null = null;
 
   constructor(
     app: App,
@@ -881,6 +882,7 @@ export class ClassificationModal extends Modal {
     this.modalEl.addClass("penseed-manuscript-modal");
     contentEl.addClass("penseed-result");
     this.resizeCleanup = installModalResize(this);
+    this.maximizeCleanup = installModalMaximize(this);
     this.render();
   }
 
@@ -1173,6 +1175,8 @@ export class ClassificationModal extends Modal {
   onClose(): void {
     this.resizeCleanup?.();
     this.resizeCleanup = null;
+    this.maximizeCleanup?.();
+    this.maximizeCleanup = null;
     if (!this.settled) {
       this.settled = true;
       this.resolve(null);
@@ -1281,6 +1285,7 @@ export class VolumeOrderModal extends Modal {
   private groups: VolumeOrderGroup[];
   private collapsed = new Set<string>();
   private listEl: HTMLElement | null = null;
+  private maximizeCleanup: (() => void) | null = null;
 
   constructor(app: App, groups: VolumeOrderGroup[], resolve: (order: string[] | null) => void) {
     super(app);
@@ -1293,6 +1298,7 @@ export class VolumeOrderModal extends Modal {
     contentEl.empty();
     this.modalEl.addClass("penseed-result-modal");
     contentEl.addClass("penseed-result");
+    this.maximizeCleanup = installModalMaximize(this);
 
     contentEl.createEl("h2", { text: "Confirm volume order" });
     contentEl.createDiv({
@@ -1377,6 +1383,8 @@ export class VolumeOrderModal extends Modal {
   }
 
   onClose(): void {
+    this.maximizeCleanup?.();
+    this.maximizeCleanup = null;
     if (!this.settled) {
       this.settled = true;
       this.resolve(null);
