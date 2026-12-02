@@ -1,6 +1,7 @@
 import { App, Modal } from "obsidian";
 import { ApiError, ForeshadowingCandidate } from "./api";
 import { notify } from "./notify";
+import { installModalMaximize } from "./ui";
 
 function truncate(text: string | null | undefined, max = 80): string {
   if (!text) return "";
@@ -65,6 +66,7 @@ export class AnalysisReviewModal extends Modal {
   private saving = false;
   private tooltipEl: HTMLElement | null = null;
   private resizeCleanup: (() => void) | null = null;
+  private maximizeCleanup: (() => void) | null = null;
 
   constructor(app: App, data: AnalysisReviewData) {
     super(app);
@@ -78,11 +80,14 @@ export class AnalysisReviewModal extends Modal {
     this.modalEl.addClass("penseed-review-modal");
     this.render();
     this.installResizeHandle();
+    this.maximizeCleanup = installModalMaximize(this);
   }
 
   onClose(): void {
     this.resizeCleanup?.();
     this.resizeCleanup = null;
+    this.maximizeCleanup?.();
+    this.maximizeCleanup = null;
     this.hideTooltip();
     this.tooltipEl?.remove();
     this.tooltipEl = null;

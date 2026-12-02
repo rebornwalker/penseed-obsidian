@@ -1,4 +1,4 @@
-import { App, Modal } from "obsidian";
+import { App, Modal, setIcon } from "obsidian";
 import { ApiError, BatchSyncPreview, PendingFanout } from "./api";
 import { notify } from "./notify";
 import type { StaleDisplayItem } from "./stale";
@@ -143,9 +143,57 @@ function installModalResize(modal: Modal): () => void {
   return stop;
 }
 
+/**
+ * Install a maximize / restore-size toggle button on the top-right corner of a
+ * modal (next to the native close button). First click pins the modal to
+ * near-viewport size and lifts the list height caps; second click restores the
+ * previous size. Returns a cleanup function to call in onClose.
+ */
+export function installModalMaximize(modal: Modal): () => void {
+  const modalEl = modal.modalEl;
+  const btn = modalEl.createEl("button", {
+    cls: "penseed-maximize-button",
+    attr: { "aria-label": "Maximize", title: "Maximize" },
+  });
+  setIcon(btn, "maximize");
+
+  let maximized = false;
+  let savedWidth = "";
+  let savedHeight = "";
+
+  const onClick = (): void => {
+    if (!maximized) {
+      savedWidth = modalEl.style.width;
+      savedHeight = modalEl.style.height;
+      modalEl.style.width = "calc(100vw - 24px)";
+      modalEl.style.height = "calc(100vh - 24px)";
+      modalEl.addClass("penseed-modal-maximized");
+      setIcon(btn, "minimize");
+      btn.setAttr("aria-label", "Restore size");
+      btn.setAttr("title", "Restore size");
+      maximized = true;
+    } else {
+      modalEl.style.width = savedWidth;
+      modalEl.style.height = savedHeight;
+      modalEl.removeClass("penseed-modal-maximized");
+      setIcon(btn, "maximize");
+      btn.setAttr("aria-label", "Maximize");
+      btn.setAttr("title", "Maximize");
+      maximized = false;
+    }
+  };
+
+  btn.addEventListener("click", onClick);
+
+  return () => {
+    btn.remove();
+  };
+}
+
 export class ReanalysisResultModal extends Modal {
   private summary: ReanalysisSummary;
   private resizeCleanup: (() => void) | null = null;
+  private maximizeCleanup: (() => void) | null = null;
 
   constructor(app: App, summary: ReanalysisSummary) {
     super(app);
@@ -158,6 +206,7 @@ export class ReanalysisResultModal extends Modal {
     this.modalEl.addClass("penseed-result-modal");
     contentEl.addClass("penseed-result");
     this.resizeCleanup = installModalResize(this);
+    this.maximizeCleanup = installModalMaximize(this);
 
     contentEl.createEl("h2", {
       text: this.summary.isFirstAnalysis
@@ -377,6 +426,8 @@ export class ReanalysisResultModal extends Modal {
   onClose(): void {
     this.resizeCleanup?.();
     this.resizeCleanup = null;
+    this.maximizeCleanup?.();
+    this.maximizeCleanup = null;
     const { contentEl } = this;
     contentEl.empty();
   }

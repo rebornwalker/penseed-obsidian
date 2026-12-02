@@ -640,6 +640,51 @@ body.penseed-resizing {
   user-select: none;
 }
 
+/* ---- Maximize / restore toggle button (top-right, beside close) ---- */
+
+.penseed-maximize-button {
+  position: absolute;
+  top: 0.5rem;
+  right: 2.5rem;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.penseed-maximize-button:hover {
+  color: var(--text-normal);
+  background: var(--background-modifier-hover);
+}
+
+.penseed-maximize-button svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* Maximized state: lift the max-height cap so the inline near-viewport height
+   wins, and let the grow lists expand to fill the extra room. */
+
+.penseed-result-modal.penseed-modal-maximized,
+.penseed-review-modal.penseed-modal-maximized {
+  max-width: none;
+  max-height: none;
+}
+
+.penseed-result-modal.penseed-modal-maximized .penseed-grow {
+  flex: 1 1 auto;
+  min-height: 3em;
+  max-height: none;
+}
+
 /* ---- Reanalysis confirmation modal ---- */
 
 .penseed-confirm h2 {
