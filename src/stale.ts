@@ -5,6 +5,8 @@ import type { PenseedChapter } from "./api";
 export interface StaleDisplayItem {
   chapterNumber: number | null;
   noteTitle: string | null;
+  volumeNumber: number | null;
+  volumeInternalNumber: number | null;
 }
 
 const NO_NUMBER = Number.MAX_SAFE_INTEGER;
@@ -36,6 +38,11 @@ export function mapStaleToDisplay(
     return {
       chapterNumber: n ?? null,
       noteTitle: typeof n === "number" ? (noteTitleByNumber.get(n) ?? null) : null,
+      volumeNumber: typeof c.volume_number === "number" ? c.volume_number : null,
+      volumeInternalNumber:
+        typeof c.volume_internal_number === "number"
+          ? c.volume_internal_number
+          : null,
     };
   });
 }

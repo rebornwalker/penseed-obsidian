@@ -26,6 +26,8 @@ export interface PenseedChapter {
   title: string;
   chapter_number: number | null;
   volume_number?: number | null;
+  // Phase 7.5: 卷内序号（后端权威计算，插件只用于展示双标签，不本地重算）
+  volume_internal_number?: number | null;
   [key: string]: unknown;
 }
 

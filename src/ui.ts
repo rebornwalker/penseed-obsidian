@@ -8,6 +8,21 @@ import { inferVolumeFolder, buildVolumeNumberMap } from "./volumeMapping";
 export interface ReplayItem {
   chapterNumber: number;
   noteTitle: string | null;
+  volumeNumber: number | null;
+  volumeInternalNumber: number | null;
+}
+
+// 纯展示：双标签（全局章号 + 卷内序号）。卷内序号由后端提供，这里只拼字符串。
+function chapterDualLabel(
+  chapterNumber: number,
+  volumeNumber: number | null,
+  volumeInternalNumber: number | null
+): string {
+  const volSuffix =
+    volumeNumber != null && volumeInternalNumber != null
+      ? ` · Vol ${volumeNumber} Ch ${volumeInternalNumber}`
+      : "";
+  return `Chapter ${chapterNumber}${volSuffix}`;
 }
 
 export interface ReanalysisBatchTaskState {
@@ -306,9 +321,14 @@ export class ReanalysisResultModal extends Modal {
         for (const item of this.summary.affected) {
           const li = list.createEl("li");
           li.addClass("penseed-item-row");
+          const chapterLabel = chapterDualLabel(
+            item.chapterNumber,
+            item.volumeNumber,
+            item.volumeInternalNumber
+          );
           const label = item.noteTitle
-            ? `Chapter ${item.chapterNumber} — ${item.noteTitle}`
-            : `Chapter ${item.chapterNumber} — note not found`;
+            ? `${chapterLabel} — ${item.noteTitle}`
+            : `${chapterLabel} — note not found`;
           li.createSpan({ text: label });
         }
       }
@@ -706,9 +726,16 @@ export class OutdatedChaptersModal extends Modal {
       li.addClass("penseed-item-row");
       const label =
         item.chapterNumber !== null
-          ? item.noteTitle
-            ? `Chapter ${item.chapterNumber} — ${item.noteTitle}`
-            : `Chapter ${item.chapterNumber} — note not found`
+          ? (() => {
+              const chapterLabel = chapterDualLabel(
+                item.chapterNumber,
+                item.volumeNumber,
+                item.volumeInternalNumber
+              );
+              return item.noteTitle
+                ? `${chapterLabel} — ${item.noteTitle}`
+                : `${chapterLabel} — note not found`;
+            })()
           : "Chapter (unnumbered)";
       li.createSpan({ text: label });
     }

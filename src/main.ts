@@ -1022,16 +1022,30 @@ export default class PenseedPlugin extends Plugin {
       return { items: [], count: 0, listChaptersFailed: false };
     }
 
-    // Map chapter id → chapter_number. If this list request fails, we can't map
-    // ids to human-readable chapter numbers, so we degrade to a count-only
-    // summary instead of showing misleading raw ids (Phase 0.20-06).
-    const numberById = new Map<number, number>();
+    // Map chapter id → chapter_number + volume info. If this list request fails,
+    // we can't map ids to human-readable chapter numbers, so we degrade to a
+    // count-only summary instead of showing misleading raw ids (Phase 0.20-06).
+    const metaById = new Map<
+      number,
+      {
+        chapterNumber: number;
+        volumeNumber: number | null;
+        volumeInternalNumber: number | null;
+      }
+    >();
     let listChaptersFailed = false;
     try {
       const chapters = await listChapters(apiUrl, token, projectId);
       for (const c of chapters) {
         if (typeof c.chapter_number === "number") {
-          numberById.set(c.id, c.chapter_number);
+          metaById.set(c.id, {
+            chapterNumber: c.chapter_number,
+            volumeNumber: typeof c.volume_number === "number" ? c.volume_number : null,
+            volumeInternalNumber:
+              typeof c.volume_internal_number === "number"
+                ? c.volume_internal_number
+                : null,
+          });
         }
       }
     } catch (e) {
@@ -1051,12 +1065,15 @@ export default class PenseedPlugin extends Plugin {
     }
 
     const items = affectedChapterIds.map((id) => {
-      const chapterNumber = numberById.get(id);
+      const meta = metaById.get(id);
+      const chapterNumber = meta?.chapterNumber;
       const note =
         chapterNumber !== undefined ? noteByNumber.get(chapterNumber) : undefined;
       return {
         chapterNumber: chapterNumber ?? id,
         noteTitle: note ? note.basename : null,
+        volumeNumber: meta?.volumeNumber ?? null,
+        volumeInternalNumber: meta?.volumeInternalNumber ?? null,
       };
     });
 
