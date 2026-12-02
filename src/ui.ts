@@ -165,16 +165,14 @@ export function installModalMaximize(modal: Modal): () => void {
     if (!maximized) {
       savedWidth = modalEl.style.width;
       savedHeight = modalEl.style.height;
-      modalEl.style.width = "calc(100vw - 24px)";
-      modalEl.style.height = "calc(100vh - 24px)";
+      modalEl.setCssProps({ width: "calc(100vw - 24px)", height: "calc(100vh - 24px)" });
       modalEl.addClass("penseed-modal-maximized");
       setIcon(btn, "minimize");
       btn.setAttr("aria-label", "Restore size");
       btn.setAttr("title", "Restore size");
       maximized = true;
     } else {
-      modalEl.style.width = savedWidth;
-      modalEl.style.height = savedHeight;
+      modalEl.setCssProps({ width: savedWidth, height: savedHeight });
       modalEl.removeClass("penseed-modal-maximized");
       setIcon(btn, "maximize");
       btn.setAttr("aria-label", "Maximize");
