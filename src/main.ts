@@ -32,6 +32,7 @@ import {
   resumeCascade,
   createReferenceDoc,
   classifyManuscript,
+  extractChapterNumberRemote,
   BatchSyncChapterInput,
   BatchSyncPreview,
   ClassifiedFile,
@@ -696,6 +697,20 @@ export default class PenseedPlugin extends Plugin {
       return;
     }
 
+    // Phase 7.5: 章节号由后端权威提取（含罗马数字）。单章分析不再用本地
+    // extractChapterNumber，避免与后端 numbering.py 漂移（如 "chapter II" 漏判）。
+    let parsedChapterNumber: number | null;
+    try {
+      parsedChapterNumber = await extractChapterNumberRemote(
+        apiUrl,
+        token,
+        file.basename
+      );
+    } catch (e) {
+      console.warn("[Penseed] Failed to extract chapter number:", e);
+      parsedChapterNumber = null;
+    }
+
     // Phase 7.0: resolve the volume payload for a note inside a sub-folder. The
     // filename number is the VOLUME-INTERNAL number; the backend assigns the global
     // chapter_number. Unassigned notes (project root) keep the old global-number path.
@@ -705,7 +720,7 @@ export default class PenseedPlugin extends Plugin {
     } | null = null;
     let existingChapterId: number | null = null;
     if (volumeFolderName !== null) {
-      const internalNumber = extractChapterNumber(file.basename);
+      const internalNumber = parsedChapterNumber;
       const volumeNumber = this.volumeFolderNumber(
         projectId,
         projectFolderPath,
@@ -739,7 +754,6 @@ export default class PenseedPlugin extends Plugin {
     const notice = new Notice("Analyzing with Penseed...", 0);
 
     try {
-      const parsedChapterNumber = extractChapterNumber(file.basename);
       const wordCount = smartWordCount(content);
 
       // get_or_create the chapter by chapter_number. `isNew` (201 vs 200) is the

@@ -982,3 +982,21 @@ export async function classifyManuscript(
     defaultInclude: f.default_include,
   }));
 }
+
+// Phase 7.5: authoritative chapter-number extraction (incl. Roman numerals).
+// Single-note analysis no longer computes numbering from the filename locally —
+// it asks the backend, which shares one numbering implementation with classify.
+export async function extractChapterNumberRemote(
+  apiUrl: string,
+  token: string,
+  filename: string
+): Promise<number | null> {
+  const res = await request<{ number: number | null }>(
+    apiUrl,
+    token,
+    "/api/v1/manuscript/extract-number",
+    "POST",
+    { filename }
+  );
+  return res.number ?? null;
+}
