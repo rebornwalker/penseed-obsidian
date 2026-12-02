@@ -25,6 +25,7 @@ export interface PenseedChapter {
   id: number;
   title: string;
   chapter_number: number | null;
+  volume_number?: number | null;
   [key: string]: unknown;
 }
 
@@ -503,7 +504,8 @@ export async function createChapter(
   chapterNumber: number | null,
   wordCount: number,
   content: string,
-  volume?: { volumeId: number; volumeInternalNumber: number } | null
+  volume?: { volumeId: number; volumeInternalNumber: number } | null,
+  chapterId?: number | null
 ): Promise<{ chapter: PenseedChapter; isNew: boolean }> {
   // get_or_create returns 201 for a newly created chapter, 200 for an existing
   // one. The status distinguishes first-time analysis from in-place reanalysis.
@@ -524,6 +526,9 @@ export async function createChapter(
     body.volume_internal_number = volume.volumeInternalNumber;
   } else {
     body.chapter_number = chapterNumber;
+  }
+  if (chapterId != null) {
+    body.chapter_id = chapterId;
   }
   const { status, json } = await requestRaw(apiUrl, token, "/api/chapters/", "POST", body);
   return { chapter: json as PenseedChapter, isNew: status === 201 };

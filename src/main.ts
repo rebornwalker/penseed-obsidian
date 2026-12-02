@@ -700,6 +700,7 @@ export default class PenseedPlugin extends Plugin {
       volumeId: number;
       volumeInternalNumber: number;
     } | null = null;
+    let existingChapterId: number | null = null;
     if (volumeFolderName !== null) {
       const internalNumber = extractChapterNumber(file.basename);
       const volumeNumber = this.volumeFolderNumber(
@@ -716,6 +717,15 @@ export default class PenseedPlugin extends Plugin {
               volumeId: match.id,
               volumeInternalNumber: internalNumber,
             };
+            // Phase 7.5: look up the existing chapter id (stable identity) so the
+            // backend matches by id instead of creating a duplicate on re-analysis.
+            const chapters = await listChapters(apiUrl, token, projectId);
+            const existing = chapters.find(
+              (c) => c.volume_number === volumeNumber && c.title === file.basename
+            );
+            if (existing) {
+              existingChapterId = existing.id;
+            }
           }
         } catch (e) {
           console.warn("[Penseed] Failed to resolve volume id:", e);
@@ -744,7 +754,8 @@ export default class PenseedPlugin extends Plugin {
           parsedChapterNumber,
           wordCount,
           content,
-          volumePayload
+          volumePayload,
+          existingChapterId
         );
         chapter = created.chapter;
         isNew = created.isNew;
