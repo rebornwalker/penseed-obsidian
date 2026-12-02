@@ -69,7 +69,7 @@ import {
   VIEW_TYPE_FORESHADOWING_BOARD,
 } from "./board";
 import { notify } from "./notify";
-import { extractChapterNumber } from "./chapter";
+import { extractChapterNumber, chapterDualLabel } from "./chapter";
 import { assignPluginChapterNumbers } from "./chapterNumbering";
 import {
   inferFileVolume,
@@ -242,6 +242,9 @@ interface SingleReanalysisTaskState {
   projectId: number;
   chapterId: number;
   chapterNumber: number | null;
+  // Phase 7.5: 卷内双标签（后端权威下发的卷内序号，仅格式化展示）。
+  volumeNumber: number | null;
+  volumeInternalNumber: number | null;
   notePath: string;
   content: string;
   status: "running" | "completed" | "error" | "cancelled";
@@ -767,6 +770,8 @@ export default class PenseedPlugin extends Plugin {
           projectTitle: targetProject?.title ?? `#${projectId}`,
           chapterNumber: chapter.chapter_number ?? parsedChapterNumber,
           chapterTitle: chapter.title ?? file.basename,
+          volumeNumber: chapter.volume_number ?? null,
+          volumeInternalNumber: chapter.volume_internal_number ?? null,
         });
 
         if (decision === "overwrite") break;
@@ -1106,6 +1111,8 @@ export default class PenseedPlugin extends Plugin {
       projectId,
       chapterId: chapter.id,
       chapterNumber: chapter.chapter_number ?? null,
+      volumeNumber: chapter.volume_number ?? null,
+      volumeInternalNumber: chapter.volume_internal_number ?? null,
       notePath,
       content,
       status: "running",
@@ -1588,7 +1595,11 @@ export default class PenseedPlugin extends Plugin {
       this.batchStatusItem.createSpan({
         text:
           chapterNo != null
-            ? `Re-analyzing Chapter ${chapterNo}…`
+            ? `Re-analyzing ${chapterDualLabel(
+                chapterNo,
+                task.volumeNumber,
+                task.volumeInternalNumber
+              )}…`
             : "Re-analyzing…",
       });
       this.batchStatusItem.setAttribute(
@@ -1635,13 +1646,14 @@ export default class PenseedPlugin extends Plugin {
       const total = task.total || 0;
       const completed = task.completed || 0;
       const chapterNo = task.currentChapterNumber;
-      const volSuffix =
-        task.volumeCount > 1 &&
-        task.currentChapterVolumeNumber != null &&
-        task.currentChapterVolumeInternalNumber != null
-          ? ` · Vol ${task.currentChapterVolumeNumber} Ch ${task.currentChapterVolumeInternalNumber}`
-          : "";
-      const chapterLabel = chapterNo != null ? `Chapter ${chapterNo}${volSuffix}` : null;
+      const chapterLabel =
+        chapterNo != null
+          ? chapterDualLabel(
+              chapterNo,
+              task.currentChapterVolumeNumber,
+              task.currentChapterVolumeInternalNumber
+            )
+          : null;
       const text =
         task.currentWave != null && task.currentWave > 1
           ? chapterLabel

@@ -1,7 +1,7 @@
 import { ItemView, WorkspaceLeaf, MarkdownView, TFile, setIcon } from "obsidian";
 import type PenseedPlugin from "./main";
 import { notify } from "./notify";
-import { extractChapterNumber } from "./chapter";
+import { extractChapterNumber, chapterDualLabel } from "./chapter";
 import { buildVolumeNumberMapWithOrder, inferFileVolume } from "./volumeMapping";
 import {
   ApiError,
@@ -327,8 +327,26 @@ export class ForeshadowingBoardView extends ItemView {
       void this.openInWeb(item);
     });
 
-    if (item.chapter_title) {
-      card.createDiv({ cls: "penseed-card-chapter", text: item.chapter_title });
+    const chapter = item.chapter;
+    let chapterLabel: string | null = null;
+    if (chapter) {
+      const title = chapter.title ?? null;
+      const numLabel =
+        chapter.chapter_number != null
+          ? chapterDualLabel(
+              chapter.chapter_number,
+              chapter.volume_number ?? null,
+              chapter.volume_internal_number ?? null
+            )
+          : null;
+      chapterLabel = title
+        ? numLabel
+          ? `${numLabel}: ${title}`
+          : title
+        : numLabel;
+    }
+    if (chapterLabel) {
+      card.createDiv({ cls: "penseed-card-chapter", text: chapterLabel });
     }
 
     card.addEventListener("dragstart", (e) => {

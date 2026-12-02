@@ -698,6 +698,7 @@ export interface ForeshadowingItem {
     chapter_number?: number | null;
     title?: string | null;
     volume_number?: number | null;
+    volume_internal_number?: number | null;
     [key: string]: unknown;
   } | null;
   start_position?: number | null;

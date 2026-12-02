@@ -4,25 +4,13 @@ import { notify } from "./notify";
 import type { StaleDisplayItem } from "./stale";
 import type { ClassifiedFile, ManuscriptVerdict } from "./api";
 import { inferVolumeFolder, buildVolumeNumberMap } from "./volumeMapping";
+import { chapterDualLabel } from "./chapter";
 
 export interface ReplayItem {
   chapterNumber: number;
   noteTitle: string | null;
   volumeNumber: number | null;
   volumeInternalNumber: number | null;
-}
-
-// 纯展示：双标签（全局章号 + 卷内序号）。卷内序号由后端提供，这里只拼字符串。
-function chapterDualLabel(
-  chapterNumber: number,
-  volumeNumber: number | null,
-  volumeInternalNumber: number | null
-): string {
-  const volSuffix =
-    volumeNumber != null && volumeInternalNumber != null
-      ? ` · Vol ${volumeNumber} Ch ${volumeInternalNumber}`
-      : "";
-  return `Chapter ${chapterNumber}${volSuffix}`;
 }
 
 export interface ReanalysisBatchTaskState {
@@ -478,15 +466,13 @@ export class BatchProgressModal extends Modal {
 
       const meta = body.createDiv({ cls: "penseed-batch-meta" });
       if (state.currentChapterNumber != null) {
-        const vol =
-          state.volumeCount > 1 &&
-          state.currentChapterVolumeNumber != null &&
-          state.currentChapterVolumeInternalNumber != null
-            ? ` · Vol ${state.currentChapterVolumeNumber} Ch ${state.currentChapterVolumeInternalNumber}`
-            : "";
         meta.createDiv({
           cls: "penseed-batch-tag",
-          text: `Chapter ${state.currentChapterNumber}${vol}`,
+          text: chapterDualLabel(
+            state.currentChapterNumber,
+            state.currentChapterVolumeNumber,
+            state.currentChapterVolumeInternalNumber
+          ),
         });
       }
       if (state.failed > 0) {
@@ -611,6 +597,9 @@ export interface ReanalysisTarget {
   projectTitle: string;
   chapterNumber: number | null;
   chapterTitle: string | null;
+  // Phase 7.5: 卷内双标签（后端权威下发的卷内序号，仅格式化展示）。
+  volumeNumber: number | null;
+  volumeInternalNumber: number | null;
 }
 
 /**
@@ -644,7 +633,11 @@ export class ConfirmReanalysisModal extends Modal {
 
     const numberLabel =
       this.target.chapterNumber !== null
-        ? `Chapter ${this.target.chapterNumber}`
+        ? chapterDualLabel(
+            this.target.chapterNumber,
+            this.target.volumeNumber ?? null,
+            this.target.volumeInternalNumber ?? null
+          )
         : "This chapter";
     const titleLabel = this.target.chapterTitle
       ? ` "${this.target.chapterTitle}"`

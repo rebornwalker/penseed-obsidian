@@ -58,3 +58,21 @@ export function extractChapterNumber(filename: string): number | null {
 
   return null;
 }
+
+/**
+ * 纯展示：双标签（全局章号 + 卷内序号）。卷内序号由后端权威计算并通过
+ * `volume_internal_number` 下发，这里只拼字符串，不本地重算（解耦铁律）。
+ * 分卷章 → "Chapter 20 · Vol 1 Ch 3"；未分卷/无序号 → "Chapter 20"。
+ */
+export function chapterDualLabel(
+  chapterNumber: number | null | undefined,
+  volumeNumber: number | null | undefined,
+  volumeInternalNumber: number | null | undefined
+): string {
+  if (chapterNumber == null) return "Chapter (unnumbered)";
+  const volSuffix =
+    volumeNumber != null && volumeInternalNumber != null
+      ? ` · Vol ${volumeNumber} Ch ${volumeInternalNumber}`
+      : "";
+  return `Chapter ${chapterNumber}${volSuffix}`;
+}
