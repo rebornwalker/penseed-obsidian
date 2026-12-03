@@ -1277,7 +1277,6 @@ export interface VolumeOrderGroup {
 export interface VolumeOrderResult {
   groups: VolumeOrderGroup[];
   volumeChanged: boolean;
-  chapterChanged: boolean;
 }
 
 export class VolumeOrderModal extends Modal {
@@ -1288,7 +1287,6 @@ export class VolumeOrderModal extends Modal {
   private listEl: HTMLElement | null = null;
   private maximizeCleanup: (() => void) | null = null;
   private volumeChanged = false;
-  private chapterChanged = false;
 
   constructor(app: App, groups: VolumeOrderGroup[], resolve: (result: VolumeOrderResult | null) => void) {
     super(app);
@@ -1391,7 +1389,6 @@ export class VolumeOrderModal extends Modal {
     const g = this.groups[gi];
     const ch = g.chapters[ci];
     if (!ch) return;
-    this.chapterChanged = true;
     if (dir === -1) {
       if (ci > 0) {
         [g.chapters[ci - 1], g.chapters[ci]] = [g.chapters[ci], g.chapters[ci - 1]];
@@ -1436,7 +1433,6 @@ export class VolumeOrderModal extends Modal {
       this.resolve({
         groups,
         volumeChanged: this.volumeChanged,
-        chapterChanged: this.chapterChanged,
       });
     }
     this.close();

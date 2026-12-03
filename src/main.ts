@@ -1956,12 +1956,12 @@ export default class PenseedPlugin extends Plugin {
       }
       const confirmed = await this.confirmVolumeOrder(order);
       if (confirmed !== null) {
-        const { groups, volumeChanged, chapterChanged } = confirmed;
+        const { groups, volumeChanged } = confirmed;
         const confirmedFolders = groups.map((g) => g.folder);
         this.settings.volumeOrder[projectId] = confirmedFolders;
         await this.saveSettings();
-        // 卷序变了 → 先修正 volumes 表顺序（reorderVolumes 也重编号章，但章序由
-        // 下方 chapterChanged 分支的 manual_chapter_order 兜底，最终一致）。
+        // 卷序变了 → 先修正 volumes 表顺序（reorderVolumes 更新 volumes.volume_number，
+        // 这是下方 manual_chapter_order 解析 volume_id 的前置条件）。
         if (volumeChanged) {
           await this.persistVolumeOrder(
             apiUrl,
@@ -1971,24 +1971,19 @@ export default class PenseedPlugin extends Plugin {
             confirmedFolders
           );
         }
-        // Phase 7.6：章级重排（卷内 + 跨卷挪章）→ 提交完整手动章序给后端权威定序，
-        // 并置 manual_chapter_order 让 assign_global_chapter_numbers 在分析前全量重编号。
-        if (chapterChanged) {
-          manualChapterOrder = true;
-          order = await orderManuscript(apiUrl, token, {
-            ...orderPayload(),
-            persisted_volume_order: confirmedFolders,
-            persisted_chapter_order: groups.map((g) => ({
-              folder: g.folder,
-              paths: g.chapters.map((c) => c.path),
-            })),
-          });
-        } else {
-          order = await orderManuscript(apiUrl, token, {
-            ...orderPayload(),
-            persisted_volume_order: confirmedFolders,
-          });
-        }
+        // Phase 7.6：「Confirm order」是用户对弹窗所示顺序的权威确认，无论是否动手
+        // 挪章都提交完整手动章序 + 置 manual_chapter_order，让后端在分析前全量重编号。
+        // （旧实现仅在 chapterChanged 时才提交，导致 DB 已错序、用户直接确认想恢复时，
+        // 后端 auto 模式按 source_path 复用旧错号、无法纠正——必须先挪一下再挪回。）
+        manualChapterOrder = true;
+        order = await orderManuscript(apiUrl, token, {
+          ...orderPayload(),
+          persisted_volume_order: confirmedFolders,
+          persisted_chapter_order: groups.map((g) => ({
+            folder: g.folder,
+            paths: g.chapters.map((c) => c.path),
+          })),
+        });
       }
     }
 
