@@ -35,9 +35,17 @@ export function mapStaleToDisplay(
 ): StaleDisplayItem[] {
   return sortedStale(chapters).map((c) => {
     const n = c.chapter_number;
+    // Phase 7.6: exact note title from source_path (identity anchor), with the
+    // chapter_number→filename map as fallback for historical NULL source_path.
+    const sourceTitle =
+      typeof c.source_path === "string"
+        ? (c.source_path.split("/").pop() ?? null)
+        : null;
     return {
       chapterNumber: n ?? null,
-      noteTitle: typeof n === "number" ? (noteTitleByNumber.get(n) ?? null) : null,
+      noteTitle:
+        sourceTitle ??
+        (typeof n === "number" ? (noteTitleByNumber.get(n) ?? null) : null),
       volumeNumber: typeof c.volume_number === "number" ? c.volume_number : null,
       volumeInternalNumber:
         typeof c.volume_internal_number === "number"

@@ -25,9 +25,12 @@ export interface PenseedChapter {
   id: number;
   title: string;
   chapter_number: number | null;
+  volume_id?: number | null;
   volume_number?: number | null;
   // Phase 7.5: 卷内序号（后端权威计算，插件只用于展示双标签，不本地重算）
   volume_internal_number?: number | null;
+  // Phase 7.6: 源文件 vault 完整路径（身份锚点），用于 exact note 反查。
+  source_path?: string | null;
   [key: string]: unknown;
 }
 
@@ -56,6 +59,12 @@ export interface ClassifiedFile {
   pattern: string;
   verdict: ManuscriptVerdict;
   defaultInclude: boolean;
+  // Phase 7.6: authoritative volume mapping from /manuscript/order (merged in
+  // collectManuscriptFiles). Present when the plugin fetched the order result;
+  // the plugin no longer computes volume locally.
+  volume_folder?: string | null;
+  volume_number?: number | null;
+  volume_internal_number?: number | null;
 }
 
 export interface ClassifyManuscriptPayload {
@@ -699,6 +708,7 @@ export interface ForeshadowingItem {
     title?: string | null;
     volume_number?: number | null;
     volume_internal_number?: number | null;
+    source_path?: string | null;
     [key: string]: unknown;
   } | null;
   start_position?: number | null;
@@ -823,6 +833,8 @@ export interface BatchSyncChapterInput {
   // chapter_number above is still plugin-computed in this phase.
   volume_number?: number | null;
   volume_internal_number?: number | null;
+  // Phase 7.6: source file vault path — chapter identity anchor (file == chapter).
+  source_path?: string | null;
 }
 
 export interface BatchSyncPreview {
@@ -884,13 +896,15 @@ export async function uploadBatchSyncChunk(
   jobId: string | null,
   chunkIndex: number,
   isLast: boolean,
-  chapters: BatchSyncChapterInput[]
+  chapters: BatchSyncChapterInput[],
+  manualChapterOrder = false
 ): Promise<{ job_id: string; status: string; total_chapters: number }> {
   return request(apiUrl, token, "/api/foreshadowing/batch-sync", "POST", {
     project_id: projectId,
     job_id: jobId,
     chunk_index: chunkIndex,
     is_last: isLast,
+    manual_chapter_order: manualChapterOrder,
     chapters,
   });
 }
@@ -999,4 +1013,67 @@ export async function extractChapterNumberRemote(
     { filename }
   );
   return res.number ?? null;
+}
+
+// Phase 7.6: authoritative volume mapping + numbering + within-volume rank.
+// The plugin submits file paths/basenames (and its persisted volume order) and
+// receives the final `number`/`volume_number`/`volume_internal_number` — no
+// local copy of volumeMapping.ts / chapterNumbering.ts / extractChapterNumber.
+export interface OrderedManuscriptFile {
+  path: string;
+  number: number | null;
+  volume_number: number | null;
+  volume_internal_number: number | null;
+  volume_folder: string | null;
+}
+
+export interface OrderManuscriptPayload {
+  project_folder: string;
+  files: Array<{ path: string; basename: string }>;
+  persisted_volume_order?: string[] | null;
+  // Phase 7.6: manual chapter order (volume → ordered paths). When present, the
+  // backend derives number/volume_number/volume_internal_number from this explicit
+  // order instead of the filename heuristic.
+  persisted_chapter_order?: Array<{ folder: string; paths: string[] }> | null;
+}
+
+export async function orderManuscript(
+  apiUrl: string,
+  token: string,
+  payload: OrderManuscriptPayload
+): Promise<OrderedManuscriptFile[]> {
+  const res = await request<{ files: OrderedManuscriptFile[] }>(
+    apiUrl,
+    token,
+    "/api/v1/manuscript/order",
+    "POST",
+    payload
+  );
+  return res.files;
+}
+
+// Phase 7.6: chapter-level reorder (within-volume + cross-volume move). `groups`
+// fully describes both chapter order and volume membership; the backend rewrites
+// chapter_number + volume_id atomically.
+export interface ChapterReorderGroupPayload {
+  volume_id: number | null;
+  chapter_ids: number[];
+}
+
+export interface ChapterOrderItem {
+  id: number;
+  chapter_number: number | null;
+  volume_id: number | null;
+}
+
+export async function reorderChapters(
+  apiUrl: string,
+  token: string,
+  projectId: number,
+  groups: ChapterReorderGroupPayload[]
+): Promise<ChapterOrderItem[]> {
+  return request<ChapterOrderItem[]>(apiUrl, token, "/api/chapters/reorder", "POST", {
+    project_id: projectId,
+    groups,
+  });
 }

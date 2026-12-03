@@ -33,6 +33,8 @@ import {
   createReferenceDoc,
   classifyManuscript,
   extractChapterNumberRemote,
+  orderManuscript,
+  OrderedManuscriptFile,
   BatchSyncChapterInput,
   BatchSyncPreview,
   ClassifiedFile,
@@ -52,6 +54,7 @@ import {
   SyncPreviewModal,
   VolumeOrderModal,
   VolumeOrderGroup,
+  VolumeOrderResult,
   ReplayItem,
   ReanalysisBatchTaskState,
   ReanalysisTarget,
@@ -71,11 +74,6 @@ import {
 } from "./board";
 import { notify } from "./notify";
 import { extractChapterNumber, chapterDualLabel } from "./chapter";
-import { assignPluginChapterNumbers } from "./chapterNumbering";
-import {
-  inferFileVolume,
-  buildVolumeNumberMapWithOrder,
-} from "./volumeMapping";
 import { staleChapterIds, staleBadgeText, mapStaleToDisplay } from "./stale";
 
 function smartWordCount(text: string): number {
@@ -624,26 +622,6 @@ export default class PenseedPlugin extends Plugin {
     return { projectFolderPath: grandparent.path, volumeFolderName: parent.name };
   }
 
-  // Phase 7.0: map a volume sub-folder to its volume number (1..N by first-appearance
-  // order across all markdown files under the project folder).
-  private volumeFolderNumber(
-    projectId: number,
-    projectFolderPath: string,
-    volumeFolderName: string
-  ): number | null {
-    const prefix = projectFolderPath === "" ? "" : projectFolderPath + "/";
-    const paths = this.app.vault
-      .getMarkdownFiles()
-      .filter((f) => f.path.startsWith(prefix))
-      .map((f) => f.path);
-    const map = buildVolumeNumberMapWithOrder(
-      projectFolderPath,
-      paths,
-      this.settings.volumeOrder[projectId]
-    );
-    return map.get(volumeFolderName) ?? null;
-  }
-
   private async analyzeCurrentNote(): Promise<void> {
     const file = this.app.workspace.getActiveFile();
     if (!file || file.extension !== "md") {
@@ -721,11 +699,18 @@ export default class PenseedPlugin extends Plugin {
     let existingChapterId: number | null = null;
     if (volumeFolderName !== null) {
       const internalNumber = parsedChapterNumber;
-      const volumeNumber = this.volumeFolderNumber(
-        projectId,
-        projectFolderPath,
-        volumeFolderName
-      );
+      // Phase 7.6: authoritative volume number from the backend (single file).
+      let volumeNumber: number | null = null;
+      try {
+        const singleOrder = await orderManuscript(apiUrl, token, {
+          project_folder: projectFolderPath,
+          files: [{ path: file.path, basename: file.basename }],
+          persisted_volume_order: this.settings.volumeOrder[projectId] ?? null,
+        });
+        volumeNumber = singleOrder[0]?.volume_number ?? null;
+      } catch (e) {
+        console.warn("[Penseed] Failed to resolve volume via backend:", e);
+      }
       if (internalNumber !== null && volumeNumber !== null) {
         try {
           const volumes = await listVolumes(apiUrl, token, projectId);
@@ -1050,6 +1035,7 @@ export default class PenseedPlugin extends Plugin {
         chapterNumber: number;
         volumeNumber: number | null;
         volumeInternalNumber: number | null;
+        sourcePath: string | null;
       }
     >();
     let listChaptersFailed = false;
@@ -1064,6 +1050,7 @@ export default class PenseedPlugin extends Plugin {
               typeof c.volume_internal_number === "number"
                 ? c.volume_internal_number
                 : null,
+            sourcePath: typeof c.source_path === "string" ? c.source_path : null,
           });
         }
       }
@@ -1076,9 +1063,12 @@ export default class PenseedPlugin extends Plugin {
       return { items: [], count, listChaptersFailed: true };
     }
 
-    // Map chapter_number → note file (by leading number in filename).
+    // Note lookup: exact source_path first (Phase 7.6 identity anchor), then
+    // chapter_number→filename fallback for historical chapters (source_path NULL).
+    const noteByPath = new Map<string, TFile>();
     const noteByNumber = new Map<number, TFile>();
     for (const f of this.app.vault.getMarkdownFiles()) {
+      noteByPath.set(f.path, f);
       const n = extractChapterNumber(f.basename);
       if (n !== null) noteByNumber.set(n, f);
     }
@@ -1086,8 +1076,11 @@ export default class PenseedPlugin extends Plugin {
     const items = affectedChapterIds.map((id) => {
       const meta = metaById.get(id);
       const chapterNumber = meta?.chapterNumber;
-      const note =
-        chapterNumber !== undefined ? noteByNumber.get(chapterNumber) : undefined;
+      const note = meta?.sourcePath
+        ? noteByPath.get(meta.sourcePath)
+        : chapterNumber !== undefined
+        ? noteByNumber.get(chapterNumber)
+        : undefined;
       return {
         chapterNumber: chapterNumber ?? id,
         noteTitle: note ? note.basename : null,
@@ -1307,14 +1300,18 @@ export default class PenseedPlugin extends Plugin {
       return;
     }
 
-    // Map chapter id → chapter_number + stale, and chapter_number → note file.
+    // Map chapter id → chapter_number + stale + source_path.
     const numberById = new Map<number, number>();
+    const sourcePathById = new Map<number, string>();
     const staleById = new Map<number, boolean>();
     try {
       const chapters = await listChapters(apiUrl, token, projectId);
       for (const c of chapters) {
         if (typeof c.chapter_number === "number") {
           numberById.set(c.id, c.chapter_number);
+        }
+        if (typeof c.source_path === "string") {
+          sourcePathById.set(c.id, c.source_path);
         }
         staleById.set(c.id, c.stale === true);
       }
@@ -1331,8 +1328,12 @@ export default class PenseedPlugin extends Plugin {
       console.error("[Penseed] Failed to resolve project title for batch reanalysis", e);
     }
 
+    // Note lookup: exact source_path first, then chapter_number→filename fallback
+    // for historical chapters (source_path NULL).
+    const noteByPath = new Map<string, TFile>();
     const noteByNumber = new Map<number, TFile>();
     for (const f of this.app.vault.getMarkdownFiles()) {
+      noteByPath.set(f.path, f);
       const n = extractChapterNumber(f.basename);
       if (n !== null) noteByNumber.set(n, f);
     }
@@ -1355,8 +1356,12 @@ export default class PenseedPlugin extends Plugin {
     this.batchSubmittedNotes = [];
     let skippedNoNote = 0;
     for (const { id, chapterNumber } of ordered) {
-      const note =
-        chapterNumber !== null ? noteByNumber.get(chapterNumber) : undefined;
+      const sourcePath = sourcePathById.get(id);
+      const note = sourcePath
+        ? noteByPath.get(sourcePath)
+        : chapterNumber !== null
+        ? noteByNumber.get(chapterNumber)
+        : undefined;
       if (!note) {
         skippedNoNote++;
         continue;
@@ -1887,6 +1892,25 @@ export default class PenseedPlugin extends Plugin {
       exclude_paths: excludePaths,
       files: files.map((f) => ({ path: f.path, basename: f.basename })),
     });
+
+    // Phase 7.6: merge the authoritative volume mapping (/manuscript/order) into
+    // each classified file, so ClassificationModal groups/sorts by backend volume
+    // rather than a local volumeMapping.ts copy.
+    const order = await orderManuscript(apiUrl, token, {
+      project_folder: folderPath,
+      files: files.map((f) => ({ path: f.path, basename: f.basename })),
+      persisted_volume_order: this.settings.volumeOrder[projectId] ?? null,
+    });
+    const orderByPath = new Map(order.map((o) => [o.path, o]));
+    for (const c of classified) {
+      const o = orderByPath.get(c.path);
+      if (o) {
+        c.volume_folder = o.volume_folder;
+        c.volume_number = o.volume_number;
+        c.volume_internal_number = o.volume_internal_number;
+      }
+    }
+
     return { files, classified };
   }
 
@@ -1897,67 +1921,78 @@ export default class PenseedPlugin extends Plugin {
     projectId: number,
     apiUrl: string,
     token: string
-  ): Promise<BatchSyncChapterInput[][]> {
+  ): Promise<{ chunks: BatchSyncChapterInput[][]; manualChapterOrder: boolean }> {
     const keptFiles = files.filter((_, i) =>
       includedPaths.has(classified[i].path)
     );
     const kept = classified.filter((c) => includedPaths.has(c.path));
-    const assigned = assignPluginChapterNumbers(
-      kept.map((c) => ({ basename: c.basename, number: c.number }))
-    );
 
-    // Phase 7.0: folder → volume mapping. Volume number = first-appearance order of
-    // sub-folders; volume-internal number = rank within the volume by global
-    // chapter_number. The global chapter_number above is still plugin-computed in
-    // this phase (Phase 7.5 moves that to the backend).
+    // Phase 7.6: authoritative volume mapping + numbering + within-volume rank all
+    // come from the backend (/manuscript/order). The plugin only submits file
+    // paths/basenames and its persisted volume order — no local copy of
+    // volumeMapping.ts / chapterNumbering.ts / extractChapterNumber.
     const projectFolder = this.resolveFolderForProject(projectId) ?? "";
-    const keptPaths = keptFiles.map((f) => f.path);
-    let volumeNumberMap = buildVolumeNumberMapWithOrder(
-      projectFolder,
-      keptPaths,
-      this.settings.volumeOrder[projectId]
-    );
-    if (volumeNumberMap.size > 1) {
-      const oldMap = volumeNumberMap;
-      const confirmed = await this.confirmVolumeOrder(
-        projectFolder,
-        keptFiles,
-        oldMap
-      );
+    const orderPayload = () => ({
+      project_folder: projectFolder,
+      files: kept.map((c) => ({ path: c.path, basename: c.basename })),
+      persisted_volume_order: this.settings.volumeOrder[projectId] ?? null,
+    });
+    let order = await orderManuscript(apiUrl, token, orderPayload());
+    let manualChapterOrder = false;
+
+    // Multi-volume: let the author confirm/reorder the volume order, then
+    // recompute the authoritative numbers against the confirmed order.
+    const volumeFolders = [
+      ...new Set(
+        order.map((o) => o.volume_folder).filter((f): f is string => f !== null)
+      ),
+    ];
+    if (volumeFolders.length > 1) {
+      const oldFolderNumbers = new Map<string, number>();
+      for (const o of order) {
+        if (o.volume_folder !== null && !oldFolderNumbers.has(o.volume_folder)) {
+          oldFolderNumbers.set(o.volume_folder, o.volume_number ?? 0);
+        }
+      }
+      const confirmed = await this.confirmVolumeOrder(order);
       if (confirmed !== null) {
-        volumeNumberMap = confirmed;
-        this.settings.volumeOrder[projectId] = [...confirmed.keys()];
+        const { groups, volumeChanged, chapterChanged } = confirmed;
+        const confirmedFolders = groups.map((g) => g.folder);
+        this.settings.volumeOrder[projectId] = confirmedFolders;
         await this.saveSettings();
-        // Phase 7.5: 把重排后的卷序写回后端（reorder 端点按新卷号重排卷号 + 全局章号），
-        // 与 bulk-sync 的「认章」解耦，避免卷序变了之后 (volume_id, rank) 错并/错号。
-        await this.persistVolumeOrder(apiUrl, token, projectId, oldMap, confirmed);
+        // 卷序变了 → 先修正 volumes 表顺序（reorderVolumes 也重编号章，但章序由
+        // 下方 chapterChanged 分支的 manual_chapter_order 兜底，最终一致）。
+        if (volumeChanged) {
+          await this.persistVolumeOrder(
+            apiUrl,
+            token,
+            projectId,
+            oldFolderNumbers,
+            confirmedFolders
+          );
+        }
+        // Phase 7.6：章级重排（卷内 + 跨卷挪章）→ 提交完整手动章序给后端权威定序，
+        // 并置 manual_chapter_order 让 assign_global_chapter_numbers 在分析前全量重编号。
+        if (chapterChanged) {
+          manualChapterOrder = true;
+          order = await orderManuscript(apiUrl, token, {
+            ...orderPayload(),
+            persisted_volume_order: confirmedFolders,
+            persisted_chapter_order: groups.map((g) => ({
+              folder: g.folder,
+              paths: g.chapters.map((c) => c.path),
+            })),
+          });
+        } else {
+          order = await orderManuscript(apiUrl, token, {
+            ...orderPayload(),
+            persisted_volume_order: confirmedFolders,
+          });
+        }
       }
     }
 
-    const volumeRankByIndex = new Map<number, number>();
-    const groups = new Map<
-      string,
-      { index: number; chapterNumber: number | null }[]
-    >();
-    for (let i = 0; i < keptFiles.length; i++) {
-      const info = inferFileVolume(
-        projectFolder,
-        keptFiles[i].path,
-        volumeNumberMap
-      );
-      if (info.volumeFolder === null) continue;
-      if (!groups.has(info.volumeFolder)) groups.set(info.volumeFolder, []);
-      groups
-        .get(info.volumeFolder)!
-        .push({ index: i, chapterNumber: assigned[i].number });
-    }
-    for (const [, members] of groups) {
-      members.sort(
-        (a, b) => (a.chapterNumber ?? 0) - (b.chapterNumber ?? 0)
-      );
-      members.forEach((m, rank) => volumeRankByIndex.set(m.index, rank + 1));
-    }
-
+    const byPath = new Map(order.map((o) => [o.path, o]));
     const chapters: BatchSyncChapterInput[] = [];
     const skippedEmpty: string[] = [];
     this.syncUploadMap.clear();
@@ -1969,16 +2004,17 @@ export default class PenseedPlugin extends Plugin {
         skippedEmpty.push(keptFiles[i].basename);
         continue;
       }
-      const chapterNumber = assigned[i].number;
-      const volumeInfo = inferFileVolume(projectFolder, notePath, volumeNumberMap);
+      const ordered = byPath.get(notePath);
+      const chapterNumber = ordered?.number ?? null;
       const chapter: BatchSyncChapterInput = {
         chapter_number: chapterNumber,
         title: keptFiles[i].basename,
         content,
+        source_path: notePath,
       };
-      if (volumeInfo.volumeFolder !== null) {
-        chapter.volume_number = volumeInfo.volumeNumber;
-        chapter.volume_internal_number = volumeRankByIndex.get(i) ?? null;
+      if (ordered?.volume_number != null) {
+        chapter.volume_number = ordered.volume_number;
+        chapter.volume_internal_number = ordered.volume_internal_number ?? null;
       }
       // Phase 0.59: only attach previous_content for changed chapters (D6);
       // unchanged chapters short-circuit server-side and never read it.
@@ -2005,63 +2041,65 @@ export default class PenseedPlugin extends Plugin {
     for (let i = 0; i < chapters.length; i += 100) {
       chunks.push(chapters.slice(i, i + 100));
     }
-    return chunks;
+    return { chunks, manualChapterOrder };
   }
 
   private confirmVolumeOrder(
-    projectFolder: string,
-    files: TFile[],
-    currentMap: Map<string, number>
-  ): Promise<Map<string, number> | null> {
-    const groups: VolumeOrderGroup[] = [...currentMap.entries()]
-      .sort((a, b) => a[1] - b[1])
-      .map(([folder]) => ({ folder, chapters: [] as string[] }));
-
-    for (const f of files) {
-      const info = inferFileVolume(projectFolder, f.path, currentMap);
-      if (info.volumeFolder === null) continue;
-      const g = groups.find((x) => x.folder === info.volumeFolder);
-      if (g) g.chapters.push(f.basename);
-    }
-    for (const g of groups) {
-      g.chapters.sort((a, b) => {
-        const na = extractChapterNumber(a);
-        const nb = extractChapterNumber(b);
-        if (na === null && nb === null) return a.localeCompare(b);
-        if (na === null) return 1;
-        if (nb === null) return -1;
-        return na - nb;
+    order: OrderedManuscriptFile[]
+  ): Promise<VolumeOrderResult | null> {
+    // Build folder → chapters (path + basename) in backend-computed order. Group
+    // order follows the current volume_number; chapter order within a group follows
+    // the backend `number` (no local extractChapterNumber). The full group structure
+    // is returned so the author can reorder chapters within/across volumes.
+    const byFolder = new Map<
+      string,
+      { path: string; basename: string; number: number | null }[]
+    >();
+    const folderNumber = new Map<string, number>();
+    for (const o of order) {
+      if (o.volume_folder === null) continue;
+      if (!byFolder.has(o.volume_folder)) {
+        byFolder.set(o.volume_folder, []);
+        folderNumber.set(o.volume_folder, o.volume_number ?? 0);
+      }
+      byFolder.get(o.volume_folder)!.push({
+        path: o.path,
+        basename: o.path.split("/").pop() ?? o.path,
+        number: o.number,
       });
     }
+    const groups: VolumeOrderGroup[] = [...byFolder.entries()]
+      .sort((a, b) => (folderNumber.get(a[0]) ?? 0) - (folderNumber.get(b[0]) ?? 0))
+      .map(([folder, members]) => {
+        members.sort((a, b) => (a.number ?? 0) - (b.number ?? 0));
+        return {
+          folder,
+          chapters: members.map((m) => ({ path: m.path, basename: m.basename })),
+        };
+      });
 
     return new Promise((resolve) => {
-      new VolumeOrderModal(this.app, groups, (order) => {
-        if (order === null) return resolve(null);
-        const map = new Map<string, number>();
-        order.forEach((folder, i) => map.set(folder, i + 1));
-        resolve(map);
-      }).open();
+      new VolumeOrderModal(this.app, groups, (g) => resolve(g)).open();
     });
   }
 
-  // Phase 7.5: 用户确认新卷序后，把后端卷 id 按新顺序提交给 reorder 端点。
-  // folder → 旧卷号(oldMap) → 后端 volume id；新卷号(newMap)决定排序。
+  // Phase 7.5/7.6: 用户确认新卷序后，把后端卷 id 按新顺序提交给 reorder 端点。
+  // folder → 旧卷号(oldFolderNumbers) → 后端 volume id；newFolders 决定新排序。
   private async persistVolumeOrder(
     apiUrl: string,
     token: string,
     projectId: number,
-    oldMap: Map<string, number>,
-    newMap: Map<string, number>
+    oldFolderNumbers: Map<string, number>,
+    newFolders: string[]
   ): Promise<void> {
     try {
       const volumes = await listVolumes(apiUrl, token, projectId);
       if (volumes.length < 2) return;
       const idByNumber = new Map<number, number>();
       for (const v of volumes) idByNumber.set(v.volume_number, v.id);
-      const volumeIds: number[] = [...newMap.entries()]
-        .sort((a, b) => a[1] - b[1])
-        .map(([folder]) => {
-          const oldNumber = oldMap.get(folder);
+      const volumeIds: number[] = newFolders
+        .map((folder) => {
+          const oldNumber = oldFolderNumbers.get(folder);
           return oldNumber === undefined
             ? undefined
             : idByNumber.get(oldNumber);
@@ -2131,10 +2169,7 @@ export default class PenseedPlugin extends Plugin {
       return;
     }
 
-    const confirmed = await this.confirmClassification(
-      classified,
-      this.resolveFolderForProject(projectId) ?? ""
-    );
+    const confirmed = await this.confirmClassification(classified);
     if (!confirmed) return;
     const { includedPaths, persistExcludes } = confirmed;
     if (persistExcludes.length > 0) {
@@ -2171,7 +2206,7 @@ export default class PenseedPlugin extends Plugin {
       }
     }
 
-    const chunks = await this.buildManuscriptChapters(
+    const { chunks, manualChapterOrder } = await this.buildManuscriptChapters(
       files,
       classified,
       chapterIncludedPaths,
@@ -2196,7 +2231,8 @@ export default class PenseedPlugin extends Plugin {
             jobId,
             i,
             i === chunks.length - 1,
-            chunks[i]
+            chunks[i],
+            manualChapterOrder
           )
         );
         jobId = res.job_id;
@@ -2253,11 +2289,10 @@ export default class PenseedPlugin extends Plugin {
   }
 
   private confirmClassification(
-    classified: ClassifiedFile[],
-    projectFolder: string
+    classified: ClassifiedFile[]
   ): Promise<{ includedPaths: Set<string>; persistExcludes: string[] } | null> {
     return new Promise((resolve) => {
-      new ClassificationModal(this.app, classified, projectFolder, resolve).open();
+      new ClassificationModal(this.app, classified, resolve).open();
     });
   }
 

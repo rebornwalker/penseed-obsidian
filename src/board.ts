@@ -2,7 +2,6 @@ import { ItemView, WorkspaceLeaf, MarkdownView, TFile, setIcon } from "obsidian"
 import type PenseedPlugin from "./main";
 import { notify } from "./notify";
 import { extractChapterNumber, chapterDualLabel } from "./chapter";
-import { buildVolumeNumberMapWithOrder, inferFileVolume } from "./volumeMapping";
 import {
   ApiError,
   listProjects,
@@ -425,11 +424,11 @@ export class ForeshadowingBoardView extends ItemView {
   /**
    * Resolve the local note for a foreshadowing's chapter.
    *
-   * Single-volume projects keep the legacy "chapter_number == filename number"
-   * path. Multi-volume projects can't: the backend assigns a GLOBAL chapter_number
-   * (monotonic across volumes) while each filename carries only its volume-internal
-   * number. There we match on (volume_number + title), since the title is the note
-   * basename and the volume disambiguates colliding basenames like "chapter1".
+   * Primary anchor (Phase 7.6): the backend's authoritative `source_path`
+   * (vault path, file == chapter). It survives volume moves and colliding
+   * basenames, so there is no local volume-mapping copy here. For historical
+   * chapters whose source_path is still NULL, fall back to basename (title)
+   * then legacy "filename number == chapter_number", scoped to this project.
    */
   private resolveNote(item: ForeshadowingItem): TFile | null {
     const projectId = this.projectId;
@@ -438,52 +437,45 @@ export class ForeshadowingBoardView extends ItemView {
     const mappedFolders = Object.keys(folderMap).filter(
       (folder) => folderMap[folder] === projectId
     );
-    const projectFolder = mappedFolders[0] ?? "";
 
     const chapter = item.chapter;
     const chapterNumber = chapter?.chapter_number;
     const chapterTitle = chapter?.title;
-    const volumeNumber = chapter?.volume_number;
+    const sourcePath =
+      typeof chapter?.source_path === "string" ? chapter.source_path : null;
 
     const files = this.app.vault.getMarkdownFiles();
 
-    // Multi-volume: resolve by (volume_number + basename). `inferFileVolume`
-    // already scopes files to the project folder (outside → volume null).
-    // NOTE: do NOT `return null` here when the loop misses — a single-volume
-    // project still has a volume_number (e.g. 1) while its notes sit at the
-    // project root, so the volume map is empty and no file matches; fall
-    // through to the legacy chapter_number path below.
-    if (typeof volumeNumber === "number" && chapterTitle) {
-      const volumeMap = buildVolumeNumberMapWithOrder(
-        projectFolder,
-        files.map((f) => f.path),
-        this.plugin.settings.volumeOrder[projectId]
-      );
+    if (sourcePath) {
+      const abstract = this.app.vault.getAbstractFileByPath(sourcePath);
+      if (abstract instanceof TFile) return abstract;
+      // Stale path (note renamed/moved) → fall through to legacy matching.
+    }
+
+    if (chapterTitle) {
       for (const f of files) {
         if (f.basename !== chapterTitle) continue;
-        const info = inferFileVolume(projectFolder, f.path, volumeMap);
-        if (info.volumeNumber !== volumeNumber) continue;
+        if (!this.isInProjectFolders(f, mappedFolders)) continue;
         return f;
       }
     }
 
-    // Legacy single-volume: filename number == global chapter_number.
     if (typeof chapterNumber !== "number") return null;
     for (const f of files) {
       const n = extractChapterNumber(f.basename);
       if (n !== chapterNumber) continue;
-      const parent = f.parent?.path ?? "";
-      // Project isolation: chapter numbers collide across projects (both have a
-      // "Chapter 1"). Only accept notes under folders mapped to THIS project.
-      if (mappedFolders.length > 0) {
-        const belongs = mappedFolders.some(
-          (folder) => parent === folder || parent.startsWith(folder + "/")
-        );
-        if (!belongs) continue;
-      }
+      if (!this.isInProjectFolders(f, mappedFolders)) continue;
       return f;
     }
     return null;
+  }
+
+  private isInProjectFolders(f: TFile, mappedFolders: string[]): boolean {
+    if (mappedFolders.length === 0) return true;
+    const parent = f.parent?.path ?? "";
+    return mappedFolders.some(
+      (folder) => parent === folder || parent.startsWith(folder + "/")
+    );
   }
 
   private openInWeb(item: ForeshadowingItem): void {

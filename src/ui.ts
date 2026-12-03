@@ -3,7 +3,6 @@ import { ApiError, BatchSyncPreview, PendingFanout } from "./api";
 import { notify } from "./notify";
 import type { StaleDisplayItem } from "./stale";
 import type { ClassifiedFile, ManuscriptVerdict } from "./api";
-import { inferVolumeFolder, buildVolumeNumberMap } from "./volumeMapping";
 import { chapterDualLabel } from "./chapter";
 
 export interface ReplayItem {
@@ -850,7 +849,6 @@ const VERDICT_ORDER: ManuscriptVerdict[] = [
  */
 export class ClassificationModal extends Modal {
   private classified: ClassifiedFile[];
-  private projectFolder: string;
   private resolve: (result: ClassificationResult | null) => void;
   private settled = false;
   private verdicts = new Map<string, ManuscriptVerdict>();
@@ -862,12 +860,10 @@ export class ClassificationModal extends Modal {
   constructor(
     app: App,
     classified: ClassifiedFile[],
-    projectFolder: string,
     resolve: (result: ClassificationResult | null) => void
   ) {
     super(app);
     this.classified = classified;
-    this.projectFolder = projectFolder;
     this.resolve = resolve;
     for (const f of classified) {
       this.verdicts.set(f.path, f.verdict);
@@ -936,24 +932,18 @@ export class ClassificationModal extends Modal {
     });
     hint.addClass("penseed-unchanged-notice");
 
-    // 多卷场景：先按卷（一级子文件夹，按出现顺序 1..N）再按卷内章节号升序，
-    // 避免 volume1/volume2 的同名章节（Chapter 1/Chapter 2）交错。无卷
-    // （项目根目录）文件排最后；同卷内无编号 note 排最后、按 basename
-    // code-unit 字典序比较（< / >），避免 localeCompare 依赖运行环境 locale。
-    const volumeNumberMap = buildVolumeNumberMap(
-      this.projectFolder,
-      this.classified.map((f) => f.path)
-    );
-    const volumeNumberOf = (f: ClassifiedFile): number => {
-      const folder = inferVolumeFolder(this.projectFolder, f.path);
-      return folder === null
-        ? Number.MAX_SAFE_INTEGER
-        : volumeNumberMap.get(folder) ?? Number.MAX_SAFE_INTEGER;
-    };
+    // Phase 7.6: volume + within-volume rank come from the backend
+    // (/manuscript/order), merged into each ClassifiedFile by
+    // collectManuscriptFiles. Unnumbered notes get negative numbers
+    // (prologue/epilogue) and thus rank first within a volume, matching the
+    // backend's authoritative ordering — no local volumeMapping.ts copy. Files at
+    // the project root (no volume) sort last; basename tiebreak is code-unit
+    // order (< / >), not localeCompare, to stay locale-independent.
     const byVolumeThenNumber = (a: ClassifiedFile, b: ClassifiedFile) =>
-      volumeNumberOf(a) - volumeNumberOf(b) ||
-      (a.number ?? Number.MAX_SAFE_INTEGER) -
-        (b.number ?? Number.MAX_SAFE_INTEGER) ||
+      (a.volume_number ?? Number.MAX_SAFE_INTEGER) -
+        (b.volume_number ?? Number.MAX_SAFE_INTEGER) ||
+      (a.volume_internal_number ?? a.number ?? Number.MAX_SAFE_INTEGER) -
+        (b.volume_internal_number ?? b.number ?? Number.MAX_SAFE_INTEGER) ||
       (a.basename < b.basename ? -1 : a.basename > b.basename ? 1 : 0);
     const groups: Record<ManuscriptVerdict, ClassifiedFile[]> = {
       chapter: [],
@@ -1122,16 +1112,16 @@ export class ClassificationModal extends Modal {
     list.addClass("penseed-item-list");
 
     // 多卷时按卷分组：卷切换处插入子标题（文件夹名），卷内保持 sorted 顺序。
+    // volume_folder 来自后端 /manuscript/order（collectManuscriptFiles 已合并）。
     const volumeFolders = new Set<string>();
     for (const f of files) {
-      const folder = inferVolumeFolder(this.projectFolder, f.path);
-      if (folder !== null) volumeFolders.add(folder);
+      if (f.volume_folder != null) volumeFolders.add(f.volume_folder);
     }
     const grouped = volumeFolders.size > 1;
 
     let lastVolume: string | null | undefined = undefined;
     for (const f of files) {
-      const folder = inferVolumeFolder(this.projectFolder, f.path);
+      const folder = f.volume_folder ?? null;
       if (grouped && folder !== lastVolume) {
         const sub = list.createEl("li");
         sub.addClass("penseed-volume-header");
@@ -1274,22 +1264,35 @@ export class SyncPreviewModal extends Modal {
  * subfolders) with up/down buttons so the author can set their reading order
  * before sync. Resolves the final folder order, or null on cancel.
  */
+export interface VolumeOrderChapter {
+  path: string;
+  basename: string;
+}
+
 export interface VolumeOrderGroup {
   folder: string;
-  chapters: string[];
+  chapters: VolumeOrderChapter[];
+}
+
+export interface VolumeOrderResult {
+  groups: VolumeOrderGroup[];
+  volumeChanged: boolean;
+  chapterChanged: boolean;
 }
 
 export class VolumeOrderModal extends Modal {
-  private resolve: (order: string[] | null) => void;
+  private resolve: (result: VolumeOrderResult | null) => void;
   private settled = false;
   private groups: VolumeOrderGroup[];
   private collapsed = new Set<string>();
   private listEl: HTMLElement | null = null;
   private maximizeCleanup: (() => void) | null = null;
+  private volumeChanged = false;
+  private chapterChanged = false;
 
-  constructor(app: App, groups: VolumeOrderGroup[], resolve: (order: string[] | null) => void) {
+  constructor(app: App, groups: VolumeOrderGroup[], resolve: (result: VolumeOrderResult | null) => void) {
     super(app);
-    this.groups = [...groups];
+    this.groups = groups.map((g) => ({ folder: g.folder, chapters: [...g.chapters] }));
     this.resolve = resolve;
   }
 
@@ -1310,7 +1313,7 @@ export class VolumeOrderModal extends Modal {
 
     const actions = contentEl.createDiv({ cls: "penseed-manuscript-actions" });
     const confirmBtn = actions.createEl("button", { text: "Confirm order", cls: "mod-cta" });
-    confirmBtn.addEventListener("click", () => this.settle(this.groups.map((g) => g.folder)));
+    confirmBtn.addEventListener("click", () => this.settle(this.groups));
     const cancelBtn = actions.createEl("button", { text: "Cancel" });
     cancelBtn.addEventListener("click", () => this.settle(null));
   }
@@ -1356,11 +1359,59 @@ export class VolumeOrderModal extends Modal {
 
       if (!isCollapsed) {
         const body = item.createDiv({ cls: "penseed-volume-order-body" });
-        g.chapters.forEach((title) => {
-          body.createDiv({ cls: "penseed-volume-order-chapter", text: title });
+        g.chapters.forEach((ch, ci) => {
+          const row = body.createDiv({ cls: "penseed-volume-order-chapter" });
+          const label = row.createSpan({
+            cls: "penseed-volume-order-chapter-label",
+            text: ch.basename,
+          });
+          const up = row.createEl("button", { text: "↑" });
+          up.addClass("penseed-volume-order-btn");
+          up.disabled = i === 0 && ci === 0;
+          up.addEventListener("click", (e) => {
+            e.stopPropagation();
+            this.moveChapter(i, ci, -1);
+          });
+          const down = row.createEl("button", { text: "↓" });
+          down.addClass("penseed-volume-order-btn");
+          down.disabled =
+            i === this.groups.length - 1 && ci === g.chapters.length - 1;
+          down.addEventListener("click", (e) => {
+            e.stopPropagation();
+            this.moveChapter(i, ci, 1);
+          });
         });
       }
     });
+  }
+
+  // 章节级重排：dir=-1 上移、dir=1 下移。卷内交换；跨卷边界时把章挪进相邻卷
+  // （上一卷末尾 / 下一卷开头），实现「卷内重排 + 跨卷挪章」一体。
+  private moveChapter(gi: number, ci: number, dir: -1 | 1): void {
+    const g = this.groups[gi];
+    const ch = g.chapters[ci];
+    if (!ch) return;
+    this.chapterChanged = true;
+    if (dir === -1) {
+      if (ci > 0) {
+        [g.chapters[ci - 1], g.chapters[ci]] = [g.chapters[ci], g.chapters[ci - 1]];
+      } else if (gi > 0) {
+        g.chapters.splice(ci, 1);
+        this.groups[gi - 1].chapters.push(ch);
+      } else {
+        return;
+      }
+    } else {
+      if (ci < g.chapters.length - 1) {
+        [g.chapters[ci], g.chapters[ci + 1]] = [g.chapters[ci + 1], g.chapters[ci]];
+      } else if (gi < this.groups.length - 1) {
+        g.chapters.splice(ci, 1);
+        this.groups[gi + 1].chapters.unshift(ch);
+      } else {
+        return;
+      }
+    }
+    this.renderList();
   }
 
   private toggle(folder: string): void {
@@ -1372,13 +1423,22 @@ export class VolumeOrderModal extends Modal {
   private move(from: number, to: number): void {
     const [item] = this.groups.splice(from, 1);
     this.groups.splice(to, 0, item);
+    this.volumeChanged = true;
     this.renderList();
   }
 
-  private settle(order: string[] | null): void {
+  private settle(groups: VolumeOrderGroup[] | null): void {
     if (this.settled) return;
     this.settled = true;
-    this.resolve(order);
+    if (groups === null) {
+      this.resolve(null);
+    } else {
+      this.resolve({
+        groups,
+        volumeChanged: this.volumeChanged,
+        chapterChanged: this.chapterChanged,
+      });
+    }
     this.close();
   }
 
