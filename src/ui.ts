@@ -80,6 +80,11 @@ function plural(n: number): string {
   return n === 1 ? "" : "s";
 }
 
+function parsePosInt(value: string): number | null {
+  const n = parseInt(value, 10);
+  return Number.isFinite(n) && n >= 1 ? n : null;
+}
+
 /**
  * Install a draggable resize handle on the bottom-right corner of a modal.
  * Returns a cleanup function to call in onClose. Mirrors AnalysisReviewModal's
@@ -1287,6 +1292,8 @@ export class VolumeOrderModal extends Modal {
   private listEl: HTMLElement | null = null;
   private maximizeCleanup: (() => void) | null = null;
   private volumeChanged = false;
+  private dragSource: { gi: number; ci: number } | null = null;
+  private dragOverEl: HTMLElement | null = null;
 
   constructor(app: App, groups: VolumeOrderGroup[], resolve: (result: VolumeOrderResult | null) => void) {
     super(app);
@@ -1301,9 +1308,9 @@ export class VolumeOrderModal extends Modal {
     contentEl.addClass("penseed-result");
     this.maximizeCleanup = installModalMaximize(this);
 
-    contentEl.createEl("h2", { text: "Confirm volume order" });
+    contentEl.createEl("h2", { text: "Confirm volume and chapter order" });
     contentEl.createDiv({
-      text: "Set the reading order of your books/volumes. Click a book to see its chapters. Chapters are numbered across the whole manuscript in this order.",
+      text: "Set the reading order of your books/volumes. Click a book to see its chapters. Drag a chapter anywhere to reorder it — across books too — or type its Vol / Ch number to jump it straight to that spot. Chapters are numbered across the whole manuscript in this order.",
     });
 
     this.listEl = contentEl.createDiv({ cls: "penseed-volume-order-list" });
@@ -1320,9 +1327,29 @@ export class VolumeOrderModal extends Modal {
     if (!this.listEl) return;
     const list = this.listEl;
     list.empty();
+    // 每个卷的全局起始章号（0-based 前置章数），用于 ch.x 展示与全局定位。
+    const globalStart: number[] = [];
+    let acc = 0;
+    for (const g of this.groups) {
+      globalStart.push(acc);
+      acc += g.chapters.length;
+    }
     this.groups.forEach((g, i) => {
       const isCollapsed = this.collapsed.has(g.folder);
       const item = list.createDiv({ cls: "penseed-volume-order-item" });
+      // 整个卷（header + body）是「拖到该卷末尾」的落点；章行自身的 dragover/drop
+      // 会 stopPropagation，精确落到章前时覆盖这里。
+      item.addEventListener("dragover", (e) => {
+        e.preventDefault();
+        if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+        this.setDragOver(item);
+      });
+      item.addEventListener("drop", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const src = this.dragSource;
+        if (src) this.moveChapterTo(src.gi, src.ci, i, this.groups[i].chapters.length);
+      });
       const header = item.createDiv({ cls: "penseed-volume-order-header" });
 
       const toggle = header.createSpan({ cls: "penseed-volume-order-toggle" });
@@ -1359,6 +1386,56 @@ export class VolumeOrderModal extends Modal {
         const body = item.createDiv({ cls: "penseed-volume-order-body" });
         g.chapters.forEach((ch, ci) => {
           const row = body.createDiv({ cls: "penseed-volume-order-chapter" });
+          row.draggable = true;
+          // 双标签 ch.x (vol n, ch.m)：全局章号 + (卷号, 卷内章号)。三者都可直接
+          // 编辑，把本章跳到目标位置（超长作品下比拖拽高效）。
+          const dual = row.createSpan({ cls: "penseed-volume-order-dual" });
+          dual.createSpan({ cls: "penseed-volume-order-dual-hint", text: "ch." });
+          const globalInput = dual.createEl("input", {
+            type: "number",
+            attr: { min: "1", "aria-label": "Global chapter number", title: "Global chapter number" },
+          });
+          globalInput.value = String(globalStart[i] + ci + 1);
+          dual.createSpan({ cls: "penseed-volume-order-dual-hint", text: "(vol" });
+          const volInput = dual.createEl("input", {
+            type: "number",
+            attr: { min: "1", "aria-label": "Volume number", title: "Volume number" },
+          });
+          volInput.value = String(i + 1);
+          dual.createSpan({ cls: "penseed-volume-order-dual-hint", text: ", ch." });
+          const chInput = dual.createEl("input", {
+            type: "number",
+            attr: { min: "1", "aria-label": "Chapter number in volume", title: "Chapter number in volume" },
+          });
+          chInput.value = String(ci + 1);
+          dual.createSpan({ cls: "penseed-volume-order-dual-hint", text: ")" });
+
+          globalInput.addEventListener("change", () => {
+            const x = parsePosInt(globalInput.value);
+            if (x === null) {
+              this.renderList();
+              return;
+            }
+            const pos = this.locateGlobal(x - 1);
+            this.placeChapter(i, ci, pos.gi, pos.ci);
+          });
+          volInput.addEventListener("change", () => {
+            const n = parsePosInt(volInput.value);
+            if (n === null) {
+              this.renderList();
+              return;
+            }
+            const targetGi = Math.max(0, Math.min(n - 1, this.groups.length - 1));
+            this.placeChapter(i, ci, targetGi, ci);
+          });
+          chInput.addEventListener("change", () => {
+            const m = parsePosInt(chInput.value);
+            if (m === null) {
+              this.renderList();
+              return;
+            }
+            this.placeChapter(i, ci, i, m - 1);
+          });
           const label = row.createSpan({
             cls: "penseed-volume-order-chapter-label",
             text: ch.basename,
@@ -1377,6 +1454,32 @@ export class VolumeOrderModal extends Modal {
           down.addEventListener("click", (e) => {
             e.stopPropagation();
             this.moveChapter(i, ci, 1);
+          });
+
+          // 拖拽：把本章拖到任意章前（落点章高亮）或任意卷末尾（卷高亮）。
+          row.addEventListener("dragstart", (e) => {
+            this.dragSource = { gi: i, ci };
+            row.addClass("penseed-drag-source");
+            if (e.dataTransfer) {
+              e.dataTransfer.effectAllowed = "move";
+              e.dataTransfer.setData("text/plain", ch.basename); // Firefox 需 setData 才启动拖拽
+            }
+          });
+          row.addEventListener("dragover", (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+            this.setDragOver(row);
+          });
+          row.addEventListener("drop", (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            const src = this.dragSource;
+            if (src) this.moveChapterTo(src.gi, src.ci, i, ci);
+          });
+          row.addEventListener("dragend", () => {
+            row.removeClass("penseed-drag-source");
+            this.clearDrag();
           });
         });
       }
@@ -1422,6 +1525,78 @@ export class VolumeOrderModal extends Modal {
     this.groups.splice(to, 0, item);
     this.volumeChanged = true;
     this.renderList();
+  }
+
+  private setDragOver(el: HTMLElement | null): void {
+    if (this.dragOverEl === el) return;
+    if (this.dragOverEl) this.dragOverEl.removeClass("penseed-drag-over");
+    this.dragOverEl = el;
+    if (el) el.addClass("penseed-drag-over");
+  }
+
+  private clearDrag(): void {
+    this.dragSource = null;
+    if (this.dragOverEl) {
+      this.dragOverEl.removeClass("penseed-drag-over");
+      this.dragOverEl = null;
+    }
+  }
+
+  // 把 (fromGi,fromCi) 的章挪到 (toGi,toCi) 之前。toCi 是目标章在删除前的索引；
+  // 跨卷/追加到卷末时 toCi 传该卷章数。同卷内删除会使 toCi 左移一位，这里补偿。
+  private moveChapterTo(fromGi: number, fromCi: number, toGi: number, toCi: number): void {
+    if (fromGi === toGi && fromCi === toCi) {
+      this.clearDrag();
+      return;
+    }
+    const fromGroup = this.groups[fromGi];
+    const ch = fromGroup?.chapters[fromCi];
+    if (!ch) {
+      this.clearDrag();
+      return;
+    }
+    fromGroup.chapters.splice(fromCi, 1);
+    let insertIndex = toCi;
+    if (fromGi === toGi && fromCi < toCi) {
+      insertIndex -= 1;
+    }
+    this.groups[toGi].chapters.splice(insertIndex, 0, ch);
+    this.clearDrag();
+    this.renderList();
+  }
+
+  // 数值定位（Vol n / Ch m 编辑）：把 (fromGi,fromCi) 的章放到 targetGi 卷的第
+  // targetInternalRaw 位（0-based，越界钳制）。与 moveChapterTo 的「插到某章前」
+  // 不同，这里按「最终落在第几位」解释，避免 off-by-one。
+  private placeChapter(
+    fromGi: number,
+    fromCi: number,
+    targetGiRaw: number,
+    targetInternalRaw: number
+  ): void {
+    const targetGi = Math.max(0, Math.min(targetGiRaw, this.groups.length - 1));
+    const fromGroup = this.groups[fromGi];
+    const ch = fromGroup?.chapters[fromCi];
+    if (!ch) return;
+    fromGroup.chapters.splice(fromCi, 1);
+    const targetGroup = this.groups[targetGi];
+    let idx = targetInternalRaw;
+    if (fromGi === targetGi && fromCi < targetInternalRaw) idx -= 1;
+    idx = Math.max(0, Math.min(idx, targetGroup.chapters.length));
+    targetGroup.chapters.splice(idx, 0, ch);
+    this.renderList();
+  }
+
+  // 把 0-based 全局章号映射到 (卷索引, 卷内 0-based 位置)。越界钳制到末尾。
+  private locateGlobal(target: number): { gi: number; ci: number } {
+    let rem = Math.max(0, target);
+    for (let gi = 0; gi < this.groups.length; gi++) {
+      const len = this.groups[gi].chapters.length;
+      if (rem < len) return { gi, ci: rem };
+      rem -= len;
+    }
+    const last = this.groups.length - 1;
+    return { gi: last, ci: this.groups[last].chapters.length };
   }
 
   private settle(groups: VolumeOrderGroup[] | null): void {
