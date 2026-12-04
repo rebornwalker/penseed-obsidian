@@ -1940,14 +1940,10 @@ export default class PenseedPlugin extends Plugin {
     let order = await orderManuscript(apiUrl, token, orderPayload());
     let manualChapterOrder = false;
 
-    // Multi-volume: let the author confirm/reorder the volume order, then
-    // recompute the authoritative numbers against the confirmed order.
-    const volumeFolders = [
-      ...new Set(
-        order.map((o) => o.volume_folder).filter((f): f is string => f !== null)
-      ),
-    ];
-    if (volumeFolders.length > 1) {
+    // Let the author confirm/reorder the order (volumes + chapters), then recompute
+    // the authoritative numbers against the confirmed order. Single-volume projects
+    // are included too (root chapters with volume_folder=null group under folder="").
+    if (order.length > 0) {
       const oldFolderNumbers = new Map<string, number>();
       for (const o of order) {
         if (o.volume_folder !== null && !oldFolderNumbers.has(o.volume_folder)) {
@@ -2046,18 +2042,20 @@ export default class PenseedPlugin extends Plugin {
     // order follows the current volume_number; chapter order within a group follows
     // the backend `number` (no local extractChapterNumber). The full group structure
     // is returned so the author can reorder chapters within/across volumes.
+    // Root chapters (volume_folder=null) land in a folder="" group; the backend
+    // treats an empty folder as "no volume" (no volume_number assigned).
     const byFolder = new Map<
       string,
       { path: string; basename: string; number: number | null }[]
     >();
     const folderNumber = new Map<string, number>();
     for (const o of order) {
-      if (o.volume_folder === null) continue;
-      if (!byFolder.has(o.volume_folder)) {
-        byFolder.set(o.volume_folder, []);
-        folderNumber.set(o.volume_folder, o.volume_number ?? 0);
+      const folder = o.volume_folder ?? "";
+      if (!byFolder.has(folder)) {
+        byFolder.set(folder, []);
+        folderNumber.set(folder, o.volume_number ?? 0);
       }
-      byFolder.get(o.volume_folder)!.push({
+      byFolder.get(folder)!.push({
         path: o.path,
         basename: o.path.split("/").pop() ?? o.path,
         number: o.number,

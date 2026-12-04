@@ -1120,13 +1120,16 @@ export class ClassificationModal extends Modal {
       if (f.volume_folder != null) volumeFolders.add(f.volume_folder);
     }
     const grouped = volumeFolders.size > 1;
+    const hasChapters = files.length > 0;
 
-    // 多卷项目会在下一步弹出「Confirm volume and chapter order」浮窗，允许精确重排；
-    // 此处的自动排序只是初排，提前安抚用户，避免看到错误顺序就焦虑。
-    if (grouped) {
+    // 下一步会弹出「Confirm … order」浮窗允许精确重排（单卷也弹）；此处的自动排序
+    // 只是初排，提前安抚用户，避免看到错误顺序就焦虑。
+    if (hasChapters) {
       group.createDiv({
         cls: "penseed-order-hint",
-        text: "Don't worry if the order below isn't right — you'll reorder chapters and volumes exactly as you want in the next step.",
+        text: grouped
+          ? "Don't worry if the order below isn't right — you'll reorder chapters and volumes exactly as you want in the next step."
+          : "Don't worry if the order below isn't right — you'll reorder chapters exactly as you want in the next step.",
       });
     }
 
@@ -1310,6 +1313,11 @@ export class VolumeOrderModal extends Modal {
     this.resolve = resolve;
   }
 
+  // 单卷（唯一 group）：无卷概念，标题/文案/双标签/卷头都做单卷适配。
+  private get single(): boolean {
+    return this.groups.length === 1;
+  }
+
   onOpen(): void {
     const { contentEl } = this;
     contentEl.empty();
@@ -1317,9 +1325,13 @@ export class VolumeOrderModal extends Modal {
     contentEl.addClass("penseed-result");
     this.maximizeCleanup = installModalMaximize(this);
 
-    contentEl.createEl("h2", { text: "Confirm volume and chapter order" });
+    contentEl.createEl("h2", {
+      text: this.single ? "Confirm chapter order" : "Confirm volume and chapter order",
+    });
     contentEl.createDiv({
-      text: "Set the reading order of your books/volumes. Click a book to see its chapters. Drag a chapter anywhere to reorder it — across books too — or type its Vol / Ch number to jump it straight to that spot. Chapters are numbered across the whole manuscript in this order.",
+      text: this.single
+        ? "Set the reading order of your chapters. Drag a chapter anywhere to reorder it, or type its Ch number to jump it straight to that spot. Chapters are numbered across the whole manuscript in this order."
+        : "Set the reading order of your books/volumes. Click a book to see its chapters. Drag a chapter anywhere to reorder it — across books too — or type its Vol / Ch number to jump it straight to that spot. Chapters are numbered across the whole manuscript in this order.",
     });
 
     this.listEl = contentEl.createDiv({ cls: "penseed-volume-order-list" });
@@ -1359,6 +1371,14 @@ export class VolumeOrderModal extends Modal {
         const src = this.dragSource;
         if (src) this.moveChapterTo(src.gi, src.ci, i, this.groups[i].chapters.length);
       });
+
+      // 单卷：没有卷 header（Book 1 — folder），直接渲染章节列表。
+      if (this.single) {
+        const body = item.createDiv({ cls: "penseed-volume-order-body" });
+        g.chapters.forEach((ch, ci) => this.renderChapterRow(body, g, i, ch, ci, globalStart));
+        return;
+      }
+
       const header = item.createDiv({ cls: "penseed-volume-order-header" });
 
       const toggle = header.createSpan({ cls: "penseed-volume-order-toggle" });
@@ -1393,105 +1413,121 @@ export class VolumeOrderModal extends Modal {
 
       if (!isCollapsed) {
         const body = item.createDiv({ cls: "penseed-volume-order-body" });
-        g.chapters.forEach((ch, ci) => {
-          const row = body.createDiv({ cls: "penseed-volume-order-chapter" });
-          row.draggable = true;
-          // 双标签 ch.x (vol n, ch.m)：全局章号 + (卷号, 卷内章号)。三者都可直接
-          // 编辑，把本章跳到目标位置（超长作品下比拖拽高效）。
-          const dual = row.createSpan({ cls: "penseed-volume-order-dual" });
-          dual.createSpan({ cls: "penseed-volume-order-dual-hint", text: "ch." });
-          const globalInput = dual.createEl("input", {
-            type: "number",
-            attr: { min: "1", "aria-label": "Global chapter number", title: "Global chapter number" },
-          });
-          globalInput.value = String(globalStart[i] + ci + 1);
-          dual.createSpan({ cls: "penseed-volume-order-dual-hint", text: "(vol" });
-          const volInput = dual.createEl("input", {
-            type: "number",
-            attr: { min: "1", "aria-label": "Volume number", title: "Volume number" },
-          });
-          volInput.value = String(i + 1);
-          dual.createSpan({ cls: "penseed-volume-order-dual-hint", text: ", ch." });
-          const chInput = dual.createEl("input", {
-            type: "number",
-            attr: { min: "1", "aria-label": "Chapter number in volume", title: "Chapter number in volume" },
-          });
-          chInput.value = String(ci + 1);
-          dual.createSpan({ cls: "penseed-volume-order-dual-hint", text: ")" });
-
-          globalInput.addEventListener("change", () => {
-            const x = parsePosInt(globalInput.value);
-            if (x === null) {
-              this.renderList();
-              return;
-            }
-            const pos = this.locateGlobal(x - 1);
-            this.placeChapter(i, ci, pos.gi, pos.ci);
-          });
-          volInput.addEventListener("change", () => {
-            const n = parsePosInt(volInput.value);
-            if (n === null) {
-              this.renderList();
-              return;
-            }
-            const targetGi = Math.max(0, Math.min(n - 1, this.groups.length - 1));
-            this.placeChapter(i, ci, targetGi, ci);
-          });
-          chInput.addEventListener("change", () => {
-            const m = parsePosInt(chInput.value);
-            if (m === null) {
-              this.renderList();
-              return;
-            }
-            this.placeChapter(i, ci, i, m - 1);
-          });
-          const label = row.createSpan({
-            cls: "penseed-volume-order-chapter-label",
-            text: ch.basename,
-          });
-          const up = row.createEl("button", { text: "↑" });
-          up.addClass("penseed-volume-order-btn");
-          up.disabled = i === 0 && ci === 0;
-          up.addEventListener("click", (e) => {
-            e.stopPropagation();
-            this.moveChapter(i, ci, -1);
-          });
-          const down = row.createEl("button", { text: "↓" });
-          down.addClass("penseed-volume-order-btn");
-          down.disabled =
-            i === this.groups.length - 1 && ci === g.chapters.length - 1;
-          down.addEventListener("click", (e) => {
-            e.stopPropagation();
-            this.moveChapter(i, ci, 1);
-          });
-
-          // 拖拽：把本章拖到任意章前（落点章高亮）或任意卷末尾（卷高亮）。
-          row.addEventListener("dragstart", (e) => {
-            this.dragSource = { gi: i, ci };
-            row.addClass("penseed-drag-source");
-            if (e.dataTransfer) {
-              e.dataTransfer.effectAllowed = "move";
-              e.dataTransfer.setData("text/plain", ch.basename); // Firefox 需 setData 才启动拖拽
-            }
-          });
-          row.addEventListener("dragover", (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
-            this.setDragOver(row);
-          });
-          row.addEventListener("drop", (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            const src = this.dragSource;
-            if (src) this.moveChapterTo(src.gi, src.ci, i, ci);
-          });
-          row.addEventListener("dragend", () => {
-            row.removeClass("penseed-drag-source");
-            this.clearDrag();
-          });
-        });
+        g.chapters.forEach((ch, ci) => this.renderChapterRow(body, g, i, ch, ci, globalStart));
       }
+    });
+  }
+
+  // 渲染单行章节（双标签 + ↑/↓ + 拖拽）。单卷时 vol/ch 冗余（vol 恒 1、ch.m 恒等于
+  // 全局号），只显示可编辑的全局 ch.x。
+  private renderChapterRow(
+    body: HTMLElement,
+    g: VolumeOrderGroup,
+    gi: number,
+    ch: VolumeOrderChapter,
+    ci: number,
+    globalStart: number[]
+  ): void {
+    const single = this.single;
+    const row = body.createDiv({ cls: "penseed-volume-order-chapter" });
+    row.draggable = true;
+    // 双标签 ch.x (vol n, ch.m)：全局章号 + (卷号, 卷内章号)。三者都可直接
+    // 编辑，把本章跳到目标位置（超长作品下比拖拽高效）。
+    const dual = row.createSpan({ cls: "penseed-volume-order-dual" });
+    dual.createSpan({ cls: "penseed-volume-order-dual-hint", text: "ch." });
+    const globalInput = dual.createEl("input", {
+      type: "number",
+      attr: { min: "1", "aria-label": "Global chapter number", title: "Global chapter number" },
+    });
+    globalInput.value = String(globalStart[gi] + ci + 1);
+    if (!single) {
+      dual.createSpan({ cls: "penseed-volume-order-dual-hint", text: "(vol" });
+      const volInput = dual.createEl("input", {
+        type: "number",
+        attr: { min: "1", "aria-label": "Volume number", title: "Volume number" },
+      });
+      volInput.value = String(gi + 1);
+      dual.createSpan({ cls: "penseed-volume-order-dual-hint", text: ", ch." });
+      const chInput = dual.createEl("input", {
+        type: "number",
+        attr: { min: "1", "aria-label": "Chapter number in volume", title: "Chapter number in volume" },
+      });
+      chInput.value = String(ci + 1);
+      dual.createSpan({ cls: "penseed-volume-order-dual-hint", text: ")" });
+
+      volInput.addEventListener("change", () => {
+        const n = parsePosInt(volInput.value);
+        if (n === null) {
+          this.renderList();
+          return;
+        }
+        const targetGi = Math.max(0, Math.min(n - 1, this.groups.length - 1));
+        this.placeChapter(gi, ci, targetGi, ci);
+      });
+      chInput.addEventListener("change", () => {
+        const m = parsePosInt(chInput.value);
+        if (m === null) {
+          this.renderList();
+          return;
+        }
+        this.placeChapter(gi, ci, gi, m - 1);
+      });
+    }
+
+    globalInput.addEventListener("change", () => {
+      const x = parsePosInt(globalInput.value);
+      if (x === null) {
+        this.renderList();
+        return;
+      }
+      const pos = this.locateGlobal(x - 1);
+      this.placeChapter(gi, ci, pos.gi, pos.ci);
+    });
+
+    const label = row.createSpan({
+      cls: "penseed-volume-order-chapter-label",
+      text: ch.basename,
+    });
+    const up = row.createEl("button", { text: "↑" });
+    up.addClass("penseed-volume-order-btn");
+    up.disabled = gi === 0 && ci === 0;
+    up.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.moveChapter(gi, ci, -1);
+    });
+    const down = row.createEl("button", { text: "↓" });
+    down.addClass("penseed-volume-order-btn");
+    down.disabled =
+      gi === this.groups.length - 1 && ci === g.chapters.length - 1;
+    down.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.moveChapter(gi, ci, 1);
+    });
+
+    // 拖拽：把本章拖到任意章前（落点章高亮）或任意卷末尾（卷高亮）。
+    row.addEventListener("dragstart", (e) => {
+      this.dragSource = { gi, ci };
+      row.addClass("penseed-drag-source");
+      if (e.dataTransfer) {
+        e.dataTransfer.effectAllowed = "move";
+        e.dataTransfer.setData("text/plain", ch.basename); // Firefox 需 setData 才启动拖拽
+      }
+    });
+    row.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+      this.setDragOver(row);
+    });
+    row.addEventListener("drop", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const src = this.dragSource;
+      if (src) this.moveChapterTo(src.gi, src.ci, gi, ci);
+    });
+    row.addEventListener("dragend", () => {
+      row.removeClass("penseed-drag-source");
+      this.clearDrag();
     });
   }
 
