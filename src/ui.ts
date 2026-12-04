@@ -1113,9 +1113,6 @@ export class ClassificationModal extends Modal {
     const header = group.createDiv({ cls: "penseed-group-header" });
     header.createSpan({ text: "Chapters (auto)", cls: "penseed-batch-tag" });
 
-    const list = group.createEl("ul");
-    list.addClass("penseed-item-list");
-
     // 多卷时按卷分组：卷切换处插入子标题（文件夹名），卷内保持 sorted 顺序。
     // volume_folder 来自后端 /manuscript/order（collectManuscriptFiles 已合并）。
     const volumeFolders = new Set<string>();
@@ -1123,6 +1120,18 @@ export class ClassificationModal extends Modal {
       if (f.volume_folder != null) volumeFolders.add(f.volume_folder);
     }
     const grouped = volumeFolders.size > 1;
+
+    // 多卷项目会在下一步弹出「Confirm volume and chapter order」浮窗，允许精确重排；
+    // 此处的自动排序只是初排，提前安抚用户，避免看到错误顺序就焦虑。
+    if (grouped) {
+      group.createDiv({
+        cls: "penseed-order-hint",
+        text: "Don't worry if the order below isn't right — you'll reorder chapters and volumes exactly as you want in the next step.",
+      });
+    }
+
+    const list = group.createEl("ul");
+    list.addClass("penseed-item-list");
 
     let lastVolume: string | null | undefined = undefined;
     for (const f of files) {

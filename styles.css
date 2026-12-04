@@ -829,6 +829,17 @@ body.penseed-resizing {
   margin-bottom: 0.2em;
 }
 
+.penseed-result .penseed-order-hint {
+  margin: 0.2em 0 0.4em;
+  padding: 0.35em 0.6em;
+  font-size: 0.82em;
+  line-height: 1.4;
+  border: 1px solid var(--background-modifier-border);
+  border-left: 3px solid var(--interactive-accent);
+  background: var(--background-modifier-hover);
+  color: var(--text-muted);
+}
+
 .penseed-result .penseed-volume-header {
   font-size: 0.85em;
   font-weight: 600;
