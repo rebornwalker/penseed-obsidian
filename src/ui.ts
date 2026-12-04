@@ -1480,8 +1480,7 @@ export class VolumeOrderModal extends Modal {
         this.renderList();
         return;
       }
-      const pos = this.locateGlobal(x - 1);
-      this.placeChapter(gi, ci, pos.gi, pos.ci);
+      this.placeGlobal(gi, ci, x - 1);
     });
 
     const label = row.createSpan({
@@ -1625,11 +1624,20 @@ export class VolumeOrderModal extends Modal {
     if (!ch) return;
     fromGroup.chapters.splice(fromCi, 1);
     const targetGroup = this.groups[targetGi];
-    let idx = targetInternalRaw;
-    if (fromGi === targetGi && fromCi < targetInternalRaw) idx -= 1;
-    idx = Math.max(0, Math.min(idx, targetGroup.chapters.length));
+    // targetInternalRaw 是「最终落在第几位」(0-based)，非 moveChapterTo 的「插到某章前」。
+    // 删除本章后再按原目标位插入即可，向前移动无需减一（减一会少算一位：ch3→ch6 落到 ch5）。
+    const idx = Math.max(0, Math.min(targetInternalRaw, targetGroup.chapters.length));
     targetGroup.chapters.splice(idx, 0, ch);
     this.renderList();
+  }
+
+  // 全局号定位（Ch x 编辑）：把 (fromGi,fromCi) 的章挪成全书第 targetGlobal 章
+  // （0-based）。locateGlobal 按「未删除前的原列表」算出目标位置；跨卷向前移动时，
+  // 源章被删掉不会影响目标卷长度，但目标全局位会因源章移除而左移一位，故 +1 补偿。
+  private placeGlobal(fromGi: number, fromCi: number, targetGlobal: number): void {
+    const pos = this.locateGlobal(targetGlobal);
+    const targetCi = fromGi < pos.gi ? pos.ci + 1 : pos.ci;
+    this.placeChapter(fromGi, fromCi, pos.gi, targetCi);
   }
 
   // 把 0-based 全局章号映射到 (卷索引, 卷内 0-based 位置)。越界钳制到末尾。
