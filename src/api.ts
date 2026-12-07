@@ -278,16 +278,21 @@ export async function listVolumes(
  * Phase 7.5: reorder volumes for a project. `volumeIds` is the new order of
  * backend volume ids; the backend renumbers volume_number + global
  * chapter_number atomically, decoupled from bulk-sync import.
+ * `renumberChapters=false` skips the chapter renumbering — used by the sync
+ * flow so the finalize phase renumbers chapters and detects numbering drift
+ * against the true pre-reorder baseline.
  */
 export async function reorderVolumes(
   apiUrl: string,
   token: string,
   projectId: number,
-  volumeIds: number[]
+  volumeIds: number[],
+  renumberChapters: boolean = true
 ): Promise<PenseedVolume[]> {
   return request<PenseedVolume[]>(apiUrl, token, "/api/volumes/reorder", "POST", {
     project_id: projectId,
     volume_ids: volumeIds,
+    renumber_chapters: renumberChapters,
   });
 }
 

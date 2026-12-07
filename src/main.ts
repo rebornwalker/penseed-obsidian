@@ -2099,7 +2099,9 @@ export default class PenseedPlugin extends Plugin {
         })
         .filter((id): id is number => id !== undefined);
       if (volumeIds.length > 1) {
-        await reorderVolumes(apiUrl, token, projectId, volumeIds);
+        // 同步流程：只换卷号、不重编号章号。章号由批量同步 finalize 的
+        // _apply_manual_chapter_order 统一重编号，好让 drift 提示能拿到真实旧号基线。
+        await reorderVolumes(apiUrl, token, projectId, volumeIds, false);
       }
     } catch (e) {
       this.notifyError(e);
