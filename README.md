@@ -2,6 +2,12 @@
 
 **Never lose a plot thread — and never spoil your own mystery.**
 
+> **The headline advantage: Penseed remembers as you write — it never re-reads your
+> book from page one.** Chapter 500 is analyzed *knowing* chapters 1–499, not re-reading
+> them. Reword a sentence without changing its meaning and it's skipped for free. Rewrite
+> an earlier chapter and only the handful of later chapters your edit actually touches get
+> re-checked.
+
 Penseed is an **AI-powered** consistency companion for novelists. You keep
 writing — Penseed's AI does the remembering for you. Every time you analyze a
 chapter, it automatically reads the text, extracts every planted thread,
@@ -44,6 +50,13 @@ Penseed doesn't. It already knows your story, so it can tell which of those
 later chapters your change actually affects — usually just a handful — and it
 re-checks only those, one after another in order. You pay for a few chapters,
 not hundreds.
+
+It gets smarter still. If you only **reword** a sentence — polish the phrasing
+without changing what it means — Penseed recognizes that nothing actually
+changed and skips it entirely, for free. And if an edit doesn't touch any
+character, thread, or world rule, Penseed knows it doesn't affect your story's
+consistency and skips it too. You only ever pay to re-check a chapter that
+genuinely changed in a way that matters.
 
 That's the whole idea behind Penseed: read each chapter once, remember every
 thread, character, and rule it introduces, and never make you re-read the book
