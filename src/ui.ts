@@ -933,7 +933,7 @@ export class ClassificationModal extends Modal {
 
     // 哪些章会被分析 / 不会被分析 + 拖拽改判说明。
     const hint = detailBody.createDiv({
-      text: `Chapters (auto) are pre-selected and will be analyzed — uncheck any to skip. Under "Review these notes", tick notes that are real chapters. "Excluded" notes are left out by default, but you can tick them to include them anyway. Drag a note into another group (or use its dropdown) to reclassify it.`,
+      text: `Chapters (auto) are pre-selected and will be analyzed — uncheck any to skip. "Reference documents" and "Excluded" notes are left out by default; tick any to analyze it as a chapter. Under "Review these notes", tick notes that are real chapters. Drag a note into another group (or use its dropdown) to reclassify it.`,
     });
     hint.addClass("penseed-unchanged-notice");
 
@@ -961,7 +961,7 @@ export class ClassificationModal extends Modal {
     }
     for (const v of VERDICT_ORDER) groups[v].sort(byVolumeThenNumber);
 
-    // 有 reference 时解释：设定文档与章节时间线隔离，防剧透污染。
+    // 有 reference 时解释：设定文档默认排除、不会被分析（勾选后才按章节分析）。
     if (groups.reference.length > 0) {
       const whyReference = contentEl.createDiv({ cls: "penseed-manuscript-excluded" });
       whyReference.createDiv({
@@ -969,7 +969,7 @@ export class ClassificationModal extends Modal {
         cls: "penseed-warning-title",
       });
       whyReference.createDiv({
-        text: "These notes look like setting material — story bibles, character sheets, world rules — not story chapters. Penseed keeps them as reference documents, separate from your chapter timeline, so spoilers don't leak into your analysis. Untick any that are actually chapters.",
+        text: "These notes look like setting material — story bibles, character sheets, world rules — not story chapters. Penseed won't analyze them. If one is actually a chapter, tick it or drag it to Chapters.",
       });
     }
 
@@ -981,7 +981,7 @@ export class ClassificationModal extends Modal {
         cls: "penseed-warning-title",
       });
       whyExcluded.createDiv({
-        text: "These are usually planning material, not story chapters — character sheets, world bibles, plot outlines. Penseed keeps them out so spoilers don't leak into your analysis, because they often reveal twists the reader shouldn't know yet. It also auto-detects sparse subfolders as likely reference material and remembers notes you've excluded before. If it got one wrong, tick it to include it anyway.",
+        text: "These notes are left out of this analysis. Penseed remembers the notes you've excluded before — untick \"Remember excluded notes\" to forget that list. If one was wrongly excluded, tick it to include it anyway.",
       });
     }
 
@@ -1019,8 +1019,8 @@ export class ClassificationModal extends Modal {
   private setVerdict(path: string, verdict: ManuscriptVerdict): void {
     if ((this.verdicts.get(path) ?? null) === verdict) return;
     this.verdicts.set(path, verdict);
-    // 新 verdict 的自然默认勾选：chapter/reference 纳入，needs-confirm/excluded 排除。
-    this.checks.set(path, verdict === "chapter" || verdict === "reference");
+    // 新 verdict 的自然默认勾选：仅 chapter 纳入，其余（reference/needs-confirm/excluded）默认排除。
+    this.checks.set(path, verdict === "chapter");
     this.render();
   }
 
@@ -1155,7 +1155,8 @@ export class ClassificationModal extends Modal {
     if (this.settled) return;
     this.settled = true;
     const includedPaths = new Set<string>();
-    // 「记住排除」只针对 reference note（needs-confirm / excluded），
+    // 「记住排除」只针对 needs-confirm / excluded（reference 每轮自动重判、默认排除，
+    // 不持久化为排除，避免下轮从「Reference documents」误迁移成「Excluded」）；
     // 用户临时取消勾选的章节只跳过本次同步，不永久排除。
     const excludedNotes: string[] = [];
     for (const f of this.classified) {
@@ -1163,7 +1164,7 @@ export class ClassificationModal extends Modal {
       const verdict = this.verdicts.get(f.path) ?? f.verdict;
       if (included) {
         includedPaths.add(f.path);
-      } else if (verdict !== "chapter") {
+      } else if (verdict === "needs-confirm" || verdict === "excluded") {
         excludedNotes.push(f.path);
       }
     }

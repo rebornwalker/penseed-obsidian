@@ -30,7 +30,6 @@ import {
   cancelBatchSyncJob,
   getBatchAnalysisStatus,
   resumeCascade,
-  createReferenceDoc,
   classifyManuscript,
   extractChapterNumberRemote,
   orderManuscript,
@@ -2172,31 +2171,11 @@ export default class PenseedPlugin extends Plugin {
       await this.saveSettings();
     }
 
-    // Phase 7.5：reference note → /api/reference-docs（不进章节时间线），
-    // chapter note → 章节时间线。files/classified 平行数组（collectManuscriptFiles 保证）。
-    for (let i = 0; i < classified.length; i++) {
-      const c = classified[i];
-      if (c.verdict !== "reference" || !includedPaths.has(c.path)) continue;
-      try {
-        const content = await this.app.vault.read(files[i]);
-        await withRetry(() =>
-          createReferenceDoc(apiUrl, token, {
-            project_id: projectId,
-            doc_type: "other",
-            title: files[i].basename,
-            filename: files[i].basename,
-            content,
-          })
-        );
-      } catch (e) {
-        this.notifyError(e);
-      }
-    }
-
-    // 章节路径 = includedPaths 去掉 reference（reference 走独立端点）。
+    // 所有勾选的 note 统一纳入章节分析；reference/excluded 勾选后按章节处理，
+    // 不勾选则跳过（不再把 reference 静默存为副本——reference_docs 暂缓且不展示）。
     const chapterIncludedPaths = new Set<string>();
     for (const c of classified) {
-      if (c.verdict !== "reference" && includedPaths.has(c.path)) {
+      if (includedPaths.has(c.path)) {
         chapterIncludedPaths.add(c.path);
       }
     }
