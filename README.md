@@ -158,13 +158,16 @@ the plugin pulls the complete book straight from your vault.
 
 1. Click the **book-open icon** in the left ribbon, or run **Penseed: Analyze
    whole manuscript with Penseed** from the command palette.
-2. Penseed scans your project folder and sorts every note into three groups:
+2. Penseed scans your project folder and sorts every note into four groups:
    - **Chapters (auto)** — detected chapter notes, pre-selected and analyzed in
      order.
+   - **Reference documents** — setting material (story bibles, character sheets,
+     world rules) that Penseed won't analyze. Tick one — or drag it to Chapters —
+     if it's actually a chapter.
    - **Review these notes** — notes Penseed isn't sure are chapters; tick the
      real ones.
-   - **Excluded** — planning material (character sheets, world bibles, outlines)
-     kept out so spoilers don't leak into your analysis.
+   - **Excluded** — notes you've excluded before; left out by default. Tick one
+     to include it anyway.
    Tick or untick any note before you start.
 3. The next screen shows a preview — how many chapters are **new**, **unchanged**,
    and **changed**, plus the **estimated credit cost** — before anything runs.
