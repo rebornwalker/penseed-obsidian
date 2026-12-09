@@ -2,11 +2,11 @@
 
 **Never lose a plot thread — and never spoil your own mystery.**
 
-> **The headline advantage: Penseed remembers as you write — it never re-reads your
-> book from page one.** Chapter 500 is analyzed *knowing* chapters 1–499, not re-reading
-> them. Reword a sentence without changing its meaning and it's skipped for free. Rewrite
-> an earlier chapter and only the handful of later chapters your edit actually touches get
-> re-checked.
+> **The headline advantage: Penseed keeps structured notes as you write — it never
+> re-reads your book from page one.** Chapter 500 is analyzed *knowing* chapters 1–499, not
+> re-reading them. Reword a sentence without changing its meaning and it's skipped for free.
+> Rewrite an earlier chapter and only the handful of later chapters your edit actually touches
+> get re-checked. **And it stores only structured notes — never your manuscript — unless you opt in.**
 
 Penseed is an **AI-powered** consistency companion for novelists. You keep
 writing — Penseed's AI does the remembering for you. Every time you analyze a
@@ -25,7 +25,7 @@ re-reading your entire manuscript from page one every time you ask for help — 
 at chapter 50 they feel slow, at chapter 200 they feel expensive, and at chapter
 500 they start forgetting what happened in chapter 3.
 
-Penseed works the opposite way. **It remembers as you write**, like a tireless
+Penseed works the opposite way. **It keeps structured notes as you write**, like a tireless
 editor who has read every chapter and never forgets a single detail. Analyzing
 chapter 500 never means re-reading chapters 1 through 499.
 
@@ -61,7 +61,8 @@ genuinely changed in a way that matters.
 That's the whole idea behind Penseed: read each chapter once, remember every
 thread, character, and rule it introduces, and never make you re-read the book
 from the start. It stays fast and cheap no matter how long your novel gets — and
-it never needs to keep your original text to do it.
+it never needs to store your manuscript to do it. Your original text is processed
+in memory and discarded by default; you opt in only if you want encrypted text storage.
 
 ## What Penseed tracks for you
 
