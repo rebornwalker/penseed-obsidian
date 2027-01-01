@@ -710,6 +710,27 @@ body.penseed-resizing {
   margin-top: 1em;
 }
 
+.penseed-confirm .penseed-changed-list {
+  margin-top: 0.75em;
+  padding: 0.6em 0.8em;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 8px;
+  background: var(--background-secondary);
+  font-size: 0.9em;
+  line-height: 1.6;
+}
+
+.penseed-confirm .penseed-changed-list-heading {
+  font-weight: 600;
+  margin-bottom: 0.3em;
+  color: var(--text-normal);
+}
+
+.penseed-confirm .penseed-changed-item {
+  color: var(--text-muted);
+  padding-left: 0.25em;
+}
+
 /* ---- Reanalysis: manual project reports warning ---- */
 
 .penseed-result .penseed-project-report-warning {

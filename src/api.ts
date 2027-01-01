@@ -842,10 +842,18 @@ export interface BatchSyncChapterInput {
   source_path?: string | null;
 }
 
+export interface ChangedChapterDetail {
+  chapter_number: number | null;
+  title: string;
+  volume_number: number | null;
+  volume_internal_number: number | null;
+}
+
 export interface BatchSyncPreview {
   new: number;
   unchanged: number;
   changed: number;
+  changed_chapters: ChangedChapterDetail[];
   missing_in_project: number;
   estimated_credits: number;
   drift_detected: boolean;

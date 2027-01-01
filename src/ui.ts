@@ -1,5 +1,5 @@
 import { App, Modal, setIcon } from "obsidian";
-import { ApiError, BatchSyncPreview, PendingFanout } from "./api";
+import { ApiError, BatchSyncPreview, ChangedChapterDetail, PendingFanout } from "./api";
 import { notify } from "./notify";
 import type { StaleDisplayItem } from "./stale";
 import type { ClassifiedFile, ManuscriptVerdict } from "./api";
@@ -1197,6 +1197,15 @@ export class ClassificationModal extends Modal {
  * Phase 0.37: pre-start preview of the bulk-sync diff (new/unchanged/changed +
  * estimated credits + drift note). Confirm to start, cancel to abort the job.
  */
+function formatChangedChapter(ch: ChangedChapterDetail): string {
+  const global = ch.chapter_number != null ? `#${ch.chapter_number}` : "unnumbered";
+  const title = ch.title ? `"${ch.title}"` : "untitled";
+  if (ch.volume_number != null && ch.volume_internal_number != null) {
+    return `${global} · Vol ${ch.volume_number} · Ch ${ch.volume_internal_number} — ${title}`;
+  }
+  return `${global} — ${title}`;
+}
+
 export class SyncPreviewModal extends Modal {
   private preview: BatchSyncPreview;
   private resolve: (ok: boolean) => void;
@@ -1238,6 +1247,20 @@ export class SyncPreviewModal extends Modal {
         cls: "penseed-batch-tag",
         text: `${p.missing_in_project} missing in project`,
       });
+    }
+
+    if (p.changed_chapters && p.changed_chapters.length > 0) {
+      const changedList = contentEl.createDiv({ cls: "penseed-changed-list" });
+      changedList.createDiv({
+        cls: "penseed-changed-list-heading",
+        text: "Changed chapters:",
+      });
+      for (const ch of p.changed_chapters) {
+        changedList.createDiv({
+          cls: "penseed-changed-item",
+          text: formatChangedChapter(ch),
+        });
+      }
     }
 
     contentEl.createDiv({
