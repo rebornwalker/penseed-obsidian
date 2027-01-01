@@ -1263,6 +1263,20 @@ export class SyncPreviewModal extends Modal {
       }
     }
 
+    if (p.trivial_skipped_chapters && p.trivial_skipped_chapters.length > 0) {
+      const skipList = contentEl.createDiv({ cls: "penseed-changed-list" });
+      skipList.createDiv({
+        cls: "penseed-changed-list-heading",
+        text: "Minor edits (skipped, no charge):",
+      });
+      for (const ch of p.trivial_skipped_chapters) {
+        skipList.createDiv({
+          cls: "penseed-changed-item",
+          text: formatChangedChapter(ch),
+        });
+      }
+    }
+
     contentEl.createDiv({
       text: `Estimated cost: ${p.estimated_credits} credits.`,
     });

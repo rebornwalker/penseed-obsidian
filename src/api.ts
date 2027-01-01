@@ -854,6 +854,8 @@ export interface BatchSyncPreview {
   unchanged: number;
   changed: number;
   changed_chapters: ChangedChapterDetail[];
+  trivial_skipped: number;
+  trivial_skipped_chapters: ChangedChapterDetail[];
   missing_in_project: number;
   estimated_credits: number;
   drift_detected: boolean;
